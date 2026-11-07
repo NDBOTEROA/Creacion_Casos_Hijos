@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "automatizacion-casos-hijos"
+version = "0.1.0"
+description = "Automatización de creación secuencial de casos hijos en Aranda."
+requires-python = ">=3.11"
+dependencies = [
+    "openpyxl>=3.1,<4",
+    "Pillow>=10.0,<13",
+    "selenium>=4.20,<5",
+]
+
+[tool.setuptools]
+py-modules = ["auth", "browser", "excel_io", "main", "ui", "ui_components"]

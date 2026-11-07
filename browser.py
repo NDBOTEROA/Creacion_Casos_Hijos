@@ -1,0 +1,705 @@
+import time
+import threading
+
+from selenium import webdriver
+from selenium.webdriver.common.by import By
+from selenium.common.exceptions import (
+    NoAlertPresentException,
+    NoSuchWindowException,
+    TimeoutException,
+    WebDriverException,
+)
+from selenium.webdriver.support.ui import WebDriverWait
+from selenium.webdriver.support import expected_conditions as EC
+from selenium.webdriver.common.action_chains import ActionChains
+
+
+class AutomatizacionCancelada(Exception):
+    """Indica que el usuario solicitó detener la automatización."""
+
+
+def comprobar_cancelacion(cancel_event: threading.Event | None) -> None:
+    if cancel_event is not None and cancel_event.is_set():
+        raise AutomatizacionCancelada("La automatización fue cancelada por el usuario.")
+
+
+def animar_clic(
+    driver: webdriver.Chrome,
+    elemento,
+    descripcion: str = "elemento",
+    cancel_event: threading.Event | None = None,
+) -> None:
+    """Muestra un cursor visual sobre el elemento antes de hacer clic."""
+    comprobar_cancelacion(cancel_event)
+    driver.execute_async_script(
+        """
+        const elemento = arguments[0];
+        const descripcion = arguments[1];
+        const finalizar = arguments[arguments.length - 1];
+        elemento.scrollIntoView({block: 'center', inline: 'center'});
+        const rect = elemento.getBoundingClientRect();
+        const x = rect.left + rect.width / 2;
+        const y = rect.top + rect.height / 2;
+
+        let cursor = document.getElementById('cursor-falso-aranda');
+        let anillo = document.getElementById('anillo-clic-aranda');
+        if (!cursor) {
+            cursor = document.createElement('div');
+            cursor.id = 'cursor-falso-aranda';
+            cursor.innerHTML = `
+                <svg width="30" height="38" viewBox="0 0 30 38">
+                    <path d="M3 2 L4 31 L11 24 L17 36 L22 34 L16 22 L27 22 Z"
+                          fill="#000" stroke="#fff" stroke-width="2"
+                          stroke-linejoin="round"/>
+                </svg>`;
+            Object.assign(cursor.style, {
+                position: 'fixed', width: '30px', height: '38px',
+                zIndex: '2147483646', pointerEvents: 'none', opacity: '0',
+                transform: 'translate(-2px, -2px) scale(.9)',
+                transition: 'left .26s ease, top .26s ease, opacity .2s ease, transform .12s ease',
+                filter: 'drop-shadow(1px 2px 2px rgba(0,0,0,.5))'
+            });
+            document.body.appendChild(cursor);
+        }
+        if (!anillo) {
+            anillo = document.createElement('div');
+            anillo.id = 'anillo-clic-aranda';
+            Object.assign(anillo.style, {
+                position: 'fixed', width: '22px', height: '22px',
+                border: '3px solid #f5846f', borderRadius: '50%',
+                zIndex: '2147483645', pointerEvents: 'none', opacity: '0',
+                transform: 'translate(-50%, -50%) scale(.45)',
+                transition: 'transform .28s ease, opacity .28s ease'
+            });
+            document.body.appendChild(anillo);
+        }
+
+        cursor.style.left = `${x}px`;
+        cursor.style.top = `${y}px`;
+        cursor.style.opacity = '1';
+        cursor.style.transform = 'translate(-2px, -2px) scale(.9)';
+        window.setTimeout(() => {
+            cursor.style.transform = 'translate(-2px, -2px) scale(.72)';
+            anillo.style.left = `${x}px`;
+            anillo.style.top = `${y}px`;
+            anillo.style.opacity = '1';
+            anillo.style.transform = 'translate(-50%, -50%) scale(1.5)';
+            window.setTimeout(() => {
+                console.debug(`Clic animado en: ${descripcion}`);
+                finalizar();
+            }, 120);
+        }, 260);
+        """,
+        elemento,
+        descripcion,
+    )
+    comprobar_cancelacion(cancel_event)
+    try:
+        elemento.click()
+    except WebDriverException:
+        driver.execute_script("arguments[0].click();", elemento)
+
+
+def animar_puntero(
+    driver: webdriver.Chrome,
+    elemento,
+    descripcion: str = "elemento",
+    cancel_event: threading.Event | None = None,
+) -> None:
+    """Mueve el cursor visual al elemento sin generar un clic izquierdo."""
+    comprobar_cancelacion(cancel_event)
+    driver.execute_async_script(
+        """
+        const elemento = arguments[0];
+        const descripcion = arguments[1];
+        const finalizar = arguments[arguments.length - 1];
+        elemento.scrollIntoView({block: 'center', inline: 'center'});
+        const rect = elemento.getBoundingClientRect();
+        const x = rect.left + rect.width / 2;
+        const y = rect.top + rect.height / 2;
+        let cursor = document.getElementById('cursor-falso-aranda');
+        if (!cursor) {
+            cursor = document.createElement('div');
+            cursor.id = 'cursor-falso-aranda';
+            cursor.innerHTML = `
+                <svg width="30" height="38" viewBox="0 0 30 38">
+                    <path d="M3 2 L4 31 L11 24 L17 36 L22 34 L16 22 L27 22 Z"
+                          fill="#000" stroke="#fff" stroke-width="2"
+                          stroke-linejoin="round"/>
+                </svg>`;
+            Object.assign(cursor.style, {
+                position: 'fixed', width: '30px', height: '38px',
+                zIndex: '2147483646', pointerEvents: 'none', opacity: '0',
+                transform: 'translate(-2px, -2px) scale(.9)',
+                transition: 'left .26s ease, top .26s ease, opacity .2s ease',
+                filter: 'drop-shadow(1px 2px 2px rgba(0,0,0,.5))'
+            });
+            document.body.appendChild(cursor);
+        }
+        cursor.style.left = `${x}px`;
+        cursor.style.top = `${y}px`;
+        cursor.style.opacity = '1';
+        window.setTimeout(() => {
+            console.debug(`Cursor preparado para: ${descripcion}`);
+            finalizar();
+        }, 260);
+        """,
+        elemento,
+        descripcion,
+    )
+    comprobar_cancelacion(cancel_event)
+
+
+def _normalizar_texto_opcion(texto: str) -> str:
+    """Normaliza espacios y guiones para comparar textos de Kendo."""
+    return " ".join(
+        texto.replace("\xa0", " ").replace("–", "-").replace("—", "-").split()
+    ).casefold()
+
+
+def _opcion_corresponde_ci(elemento, ci: str) -> bool:
+    """Comprueba el CI aunque el resultado incluya nombre u otros datos."""
+    objetivo = _normalizar_texto_opcion(ci)
+    texto = elemento.get_attribute("textContent") or elemento.text
+    lineas = [_normalizar_texto_opcion(linea) for linea in texto.splitlines()]
+    lineas = [linea for linea in lineas if linea]
+    return any(
+        linea == objetivo
+        or linea.startswith(f"{objetivo} -")
+        or linea.startswith(f"{objetivo}:")
+        or linea.startswith(f"{objetivo} ")
+        for linea in lineas
+    )
+
+
+def cancelar_confirmaciones(
+    driver: webdriver.Chrome,
+    timeout: int = 10,
+    cancel_event: threading.Event | None = None,
+) -> None:
+    """Cancela todas las confirmaciones conocidas que aparezcan en secuencia."""
+    textos_confirmacion = (
+        "Desea asociar la solución del caso",
+        "¿Desea aplicar el guion del Servicio?",
+    )
+    alertas_canceladas = 0
+
+    try:
+        WebDriverWait(driver, timeout).until(EC.alert_is_present())
+        while True:
+            comprobar_cancelacion(cancel_event)
+            alerta = driver.switch_to.alert
+            texto_alerta = alerta.text
+
+            if not any(texto in texto_alerta for texto in textos_confirmacion):
+                raise RuntimeError(f"Alerta inesperada: {texto_alerta}")
+
+            # IMPORTANTE: mientras hay una alerta nativa abierta no se puede
+            # ejecutar JavaScript ni animar el cursor. Hacerlo provoca que Chrome
+            # descarte la alerta automáticamente y que el dismiss posterior falle.
+            try:
+                alerta.dismiss()
+            except NoAlertPresentException:
+                # La alerta ya se cerró; se considera cancelada igualmente.
+                pass
+            alertas_canceladas += 1
+            try:
+                WebDriverWait(driver, timeout).until_not(EC.alert_is_present())
+            except TimeoutException:
+                pass
+            print(f"Alerta cancelada: {texto_alerta}")
+
+            try:
+                WebDriverWait(driver, 3).until(EC.alert_is_present())
+            except TimeoutException:
+                break
+    except TimeoutException:
+        print("No apareció ninguna confirmación.")
+
+    print(f"Total de alertas canceladas: {alertas_canceladas}.")
+
+
+def limpiar_datos_sesion(driver: webdriver.Chrome) -> None:
+    """Elimina los datos del sitio antes de iniciar una sesión nueva."""
+    driver.delete_all_cookies()
+    driver.execute_script("window.localStorage.clear(); window.sessionStorage.clear();")
+
+
+def abrir_modulo(
+    driver: webdriver.Chrome,
+    tipo_caso: str,
+    cancel_event: threading.Event | None = None,
+) -> None:
+    comprobar_cancelacion(cancel_event)
+    ventanas_antes = set(driver.window_handles)
+    url_antes = driver.current_url
+    if tipo_caso == "Requerimiento":
+        localizadores = (
+            (By.ID, "servicecall"),
+            (By.XPATH, "//*[normalize-space()='Requerimientos']"),
+        )
+    else:
+        localizadores = (
+            (By.ID, "incident"),
+            (By.XPATH, "//*[normalize-space()='Incidentes']"),
+        )
+
+    for localizador in localizadores:
+        try:
+            wait_corto = WebDriverWait(driver, 5)
+            elemento = wait_corto.until(EC.element_to_be_clickable(localizador))
+            driver.execute_script(
+                "arguments[0].scrollIntoView({block: 'center'});", elemento
+            )
+            animar_clic(driver, elemento, f"abrir {tipo_caso.lower()}", cancel_event)
+
+            def modulo_cargado(browser: webdriver.Chrome) -> bool:
+                if len(browser.window_handles) > len(ventanas_antes):
+                    return True
+                if browser.current_url != url_antes:
+                    return True
+                return any(
+                    elemento.is_displayed()
+                    for elemento in browser.find_elements(
+                        By.XPATH,
+                        (
+                            "//*[contains(normalize-space(.), "
+                            "'Casos') or contains(normalize-space(.), 'Requerimientos') "
+                            "or contains(normalize-space(.), 'Incidentes')]"
+                        ),
+                    )
+                )
+
+            wait_corto.until(modulo_cargado)
+            ventanas_nuevas = set(driver.window_handles) - ventanas_antes
+            if ventanas_nuevas:
+                driver.switch_to.window(next(iter(ventanas_nuevas)))
+            print(f"Módulo de {tipo_caso.lower()} seleccionado.")
+            comprobar_cancelacion(cancel_event)
+            return
+        except (TimeoutException, WebDriverException):
+            continue
+
+    raise TimeoutException(f"No se encontró el módulo de {tipo_caso.lower()}.")
+
+
+def seleccionar_crear_caso_hijo(
+    driver: webdriver.Chrome,
+    wait: WebDriverWait,
+    tipo_caso: str,
+    cancel_event: threading.Event | None = None,
+) -> None:
+    comprobar_cancelacion(cancel_event)
+    texto_opcion = (
+        "Crear relacionado a Requerimiento de servicio"
+        if tipo_caso == "Requerimiento"
+        else "Crear relacionado a Incidente"
+    )
+    xpath = (
+        "//*[normalize-space(string(.))="
+        f"'{texto_opcion}']"
+    )
+
+    def encontrar_opciones(browser: webdriver.Chrome):
+        opciones = [
+            elemento
+            for elemento in browser.find_elements(By.XPATH, xpath)
+            if elemento.is_displayed()
+            and elemento.size["width"] > 0
+            and elemento.size["height"] > 0
+        ]
+        # El elemento más pequeño suele ser el <li> o <a> accionable,
+        # no el contenedor completo del menú.
+        return sorted(
+            opciones,
+            key=lambda elemento: elemento.size["width"] * elemento.size["height"],
+        )
+
+    try:
+        opciones = wait.until(encontrar_opciones)
+    except TimeoutException as error:
+        raise TimeoutException(
+            f"No apareció la opción visible '{texto_opcion}' en el menú contextual."
+        ) from error
+
+    opcion = opciones[0]
+    driver.execute_script(
+        "arguments[0].scrollIntoView({block: 'center', inline: 'nearest'});",
+        opcion,
+    )
+    try:
+        animar_clic(driver, opcion, f"opción {texto_opcion}", cancel_event)
+    except WebDriverException:
+        driver.execute_script(
+            """
+            const elemento = arguments[0];
+            const accionable = elemento.closest('li, a, button, [role="menuitem"]') || elemento;
+            accionable.click();
+            """,
+            opcion,
+        )
+    print(f"Opción seleccionada: {texto_opcion}")
+    return
+
+
+def seleccionar_opcion_kendo(
+    driver: webdriver.Chrome,
+    wait: WebDriverWait,
+    control_id: str,
+    texto_opcion: str,
+    abrir_por_clic: bool = False,
+    cancel_event: threading.Event | None = None,
+) -> None:
+    """Abre un Kendo DropDownList y selecciona una opción por texto normalizado."""
+    comprobar_cancelacion(cancel_event)
+    control = wait.until(EC.presence_of_element_located((By.ID, control_id)))
+    if abrir_por_clic:
+        contenedor = wait.until(
+            lambda browser: control.find_element(
+                By.XPATH,
+                "./ancestor::span[@role='listbox'][1]",
+            )
+        )
+        animar_clic(driver, contenedor, f"lista {texto_opcion}", cancel_event)
+        wait.until(
+            lambda browser: contenedor.get_attribute("aria-expanded") == "true"
+        )
+    else:
+        animar_puntero(driver, control, f"abrir lista {texto_opcion}", cancel_event)
+        driver.execute_script(
+            """
+            const elemento = arguments[0];
+            const dropdown = $(elemento).data('kendoDropDownList');
+            if (!dropdown) {
+                throw new Error(`No se encontró el KendoDropDownList de ${elemento.id}.`);
+            }
+            dropdown.open();
+            """,
+            control,
+        )
+    time.sleep(0.6)
+
+    def encontrar_opcion(browser: webdriver.Chrome):
+        opciones = [
+            elemento
+            for elemento in browser.find_elements(
+                By.CSS_SELECTOR,
+                f"#{control_id}_listbox li",
+            )
+            if elemento.is_displayed()
+        ]
+        texto_objetivo = _normalizar_texto_opcion(texto_opcion)
+        return [
+            elemento
+            for elemento in opciones
+            if _normalizar_texto_opcion(
+                elemento.get_attribute("textContent") or elemento.text
+            )
+            == texto_objetivo
+        ]
+
+    try:
+        opciones = wait.until(encontrar_opcion)
+    except TimeoutException as error:
+        opciones_visibles = driver.find_elements(
+            By.CSS_SELECTOR,
+            f"#{control_id}_listbox li",
+        )
+        textos_disponibles = [
+            " ".join((opcion.get_attribute("textContent") or opcion.text).split())
+            for opcion in opciones_visibles
+            if opcion.is_displayed()
+        ]
+        raise TimeoutException(
+            f"No apareció la opción '{texto_opcion}' para el control '{control_id}'. "
+            f"Opciones visibles: {textos_disponibles!r}"
+        ) from error
+
+    opcion = opciones[0]
+    driver.execute_script(
+        "arguments[0].scrollIntoView({block: 'center', inline: 'nearest'});",
+        opcion,
+    )
+    try:
+        animar_clic(driver, opcion, f"opción {texto_opcion}", cancel_event)
+    except WebDriverException:
+        driver.execute_script("arguments[0].click();", opcion)
+    print(f"{control_id} seleccionado: {texto_opcion}")
+
+
+def abrir_pestana_campos_extendidos(
+    driver: webdriver.Chrome,
+    wait: WebDriverWait,
+    cancel_event: threading.Event | None = None,
+) -> None:
+    """Abre la pestaña de campos extendidos del formulario."""
+    pestaña = wait.until(
+        EC.element_to_be_clickable((By.CSS_SELECTOR, '[data-tab="tab_fields_extend"]'))
+    )
+    try:
+        animar_clic(driver, pestaña, "pestaña de campos extendidos", cancel_event)
+    except WebDriverException:
+        driver.execute_script("arguments[0].click();", pestaña)
+    time.sleep(0.8)
+    print("Pestaña de campos extendidos seleccionada.")
+
+
+def volver_a_ventana_lista(
+    driver: webdriver.Chrome,
+    ventana_lista: str | None = None,
+) -> None:
+    """Devuelve el foco de Selenium a la ventana del listado de casos.
+
+    Tras salir de un caso hijo, su pestaña se cierra y el foco queda apuntando a
+    una ventana inexistente. Esta función vuelve a la ventana del listado (o a
+    cualquier ventana que siga abierta) para poder continuar con el siguiente caso.
+    """
+    handles = driver.window_handles
+    if ventana_lista and ventana_lista in handles:
+        objetivo = ventana_lista
+    elif handles:
+        objetivo = handles[0]
+    else:
+        return
+    try:
+        driver.switch_to.window(objetivo)
+    except NoSuchWindowException:
+        handles = driver.window_handles
+        if handles:
+            driver.switch_to.window(handles[0])
+
+
+def guardar_y_salir_caso_hijo(
+    driver: webdriver.Chrome,
+    wait: WebDriverWait,
+    ventana_lista: str | None = None,
+    cancel_event: threading.Event | None = None,
+) -> None:
+    """Guarda el caso, espera a que termine la operación y vuelve al caso padre."""
+    boton_guardar = wait.until(
+        EC.presence_of_element_located((By.CSS_SELECTOR, ".toolbar-item-save"))
+    )
+    animar_clic(driver, boton_guardar, "guardar caso hijo", cancel_event)
+    time.sleep(10)
+
+    def caso_registrado(browser: webdriver.Chrome) -> bool:
+        return bool(
+            browser.execute_script(
+                """
+                return Array.from(document.querySelectorAll(
+                    '.k-dropdown-wrap .k-input, [role="listbox"] .k-input'
+                )).some((elemento) =>
+                    elemento.offsetParent !== null &&
+                    elemento.textContent.trim().toUpperCase() === 'REGISTRADO'
+                );
+                """
+            )
+        )
+
+    wait_registro = WebDriverWait(driver, 30)
+    wait_registro.until(caso_registrado)
+    comprobar_cancelacion(cancel_event)
+    time.sleep(5)
+
+    ventana_formulario = driver.current_window_handle
+    boton_salir = wait_registro.until(
+        EC.presence_of_element_located((By.CSS_SELECTOR, '[ng-click="exit()"]'))
+    )
+    animar_clic(driver, boton_salir, "salir del caso hijo", cancel_event)
+
+    # Al salir, la pestaña del formulario puede cerrarse o el formulario puede
+    # desaparecer dentro de la misma ventana. Cualquiera de los dos casos es éxito.
+    def formulario_cerrado(browser: webdriver.Chrome) -> bool:
+        try:
+            if ventana_formulario not in browser.window_handles:
+                return True
+            return not browser.find_elements(
+                By.CSS_SELECTOR,
+                '[ng-model="model.Subject.Value"]',
+            )
+        except NoSuchWindowException:
+            return True
+
+    try:
+        wait_registro.until(formulario_cerrado)
+    except NoSuchWindowException:
+        pass
+
+    # Volver a la ventana del listado para poder procesar el siguiente caso.
+    volver_a_ventana_lista(driver, ventana_lista)
+    print("De vuelta en el listado de casos.")
+
+
+def abrir_formulario_caso_hijo(
+    driver: webdriver.Chrome,
+    wait: WebDriverWait,
+    tipo_caso: str,
+    caso_id_buscado: str,
+    cancel_event: threading.Event | None = None,
+) -> str:
+    """Busca el padre y abre un formulario nuevo de caso hijo.
+
+    Devuelve el identificador de la ventana del listado de casos para poder
+    regresar a ella después de guardar y salir del caso hijo.
+    """
+    ventana_lista = driver.current_window_handle
+    fila_caso = wait.until(
+        EC.visibility_of_element_located(
+            (By.XPATH, xpath_fila_caso(caso_id_buscado))
+        )
+    )
+    print(f"Caso padre encontrado: {fila_caso.text!r}")
+    celda_caso = wait.until(
+        EC.visibility_of_element_located(
+            (By.XPATH, xpath_celda_caso(caso_id_buscado))
+        )
+    )
+    comprobar_cancelacion(cancel_event)
+    animar_puntero(driver, celda_caso, f"clic derecho en caso padre {caso_id_buscado}", cancel_event)
+    ActionChains(driver).move_to_element(celda_caso).context_click().perform()
+    ventanas_antes = set(driver.window_handles)
+    seleccionar_crear_caso_hijo(driver, wait, tipo_caso, cancel_event)
+    try:
+        wait.until(lambda browser: len(browser.window_handles) > len(ventanas_antes))
+        ventana_nueva = next(
+            handle for handle in driver.window_handles if handle not in ventanas_antes
+        )
+        driver.switch_to.window(ventana_nueva)
+    except TimeoutException:
+        pass
+    cancelar_confirmaciones(driver, cancel_event=cancel_event)
+    return ventana_lista
+
+
+def completar_formulario_caso_hijo(
+    driver: webdriver.Chrome,
+    wait: WebDriverWait,
+    ci: str,
+    asunto: str,
+    cancel_event: threading.Event | None = None,
+) -> None:
+    comprobar_cancelacion(cancel_event)
+    tipo_registro = wait.until(
+        EC.presence_of_element_located((By.ID, "RegistryType"))
+    )
+    animar_puntero(driver, tipo_registro, "abrir tipo de registro", cancel_event)
+    driver.execute_script(
+        """
+        const elemento = arguments[0];
+        const dropdown = $(elemento).data('kendoDropDownList');
+        if (!dropdown) {
+            throw new Error('No se encontró el KendoDropDownList de RegistryType.');
+        }
+        dropdown.open();
+        """,
+        tipo_registro,
+    )
+    opcion_tipo = wait.until(
+        EC.visibility_of_element_located(
+            (By.XPATH, "//ul[contains(@id, 'RegistryType')]/li[normalize-space(.)='PRESENCIAL']")
+        )
+    )
+    animar_clic(driver, opcion_tipo, "tipo de registro PRESENCIAL", cancel_event)
+    print("Tipo de registro seleccionado: PRESENCIAL")
+
+    campo_ci = wait.until(EC.element_to_be_clickable((By.ID, "searcherCi")))
+    animar_clic(driver, campo_ci, "campo CI", cancel_event)
+    campo_ci.clear()
+    campo_ci.send_keys(ci)
+
+    def encontrar_resultados_ci(browser: webdriver.Chrome):
+        return [
+            elemento
+            for elemento in browser.find_elements(
+                By.CSS_SELECTOR, "#searcherCi_listbox li"
+            )
+            if elemento.is_displayed() and _opcion_corresponde_ci(elemento, ci)
+        ]
+
+    try:
+        resultados_ci = WebDriverWait(driver, 8).until(encontrar_resultados_ci)
+    except TimeoutException:
+        asunto = f"{ci} - {asunto}"
+        print(
+            f"No se encontró el CI {ci}; se usará como prefijo del asunto: {asunto!r}"
+        )
+    else:
+        try:
+            animar_clic(driver, resultados_ci[0], f"CI {ci}", cancel_event)
+        except WebDriverException:
+            driver.execute_script("arguments[0].click();", resultados_ci[0])
+        print(f"CI seleccionado: {ci}")
+
+    campo_asunto = wait.until(
+        EC.element_to_be_clickable(
+            (By.CSS_SELECTOR, 'input[ng-model="model.Subject.Value"]')
+        )
+    )
+    animar_clic(driver, campo_asunto, "campo asunto", cancel_event)
+    driver.execute_script(
+        """
+        const elemento = arguments[0];
+        const valor = arguments[1];
+        elemento.focus();
+        elemento.value = valor;
+        elemento.dispatchEvent(new Event('input', {bubbles: true}));
+        elemento.dispatchEvent(new Event('change', {bubbles: true}));
+        elemento.dispatchEvent(new Event('blur', {bubbles: true}));
+        """,
+        campo_asunto,
+        asunto,
+    )
+    print(f"Asunto escrito: {asunto!r}")
+
+    seleccionar_opcion_kendo(
+        driver,
+        wait,
+        "sla",
+        "ACOMPAÑAMIENTO Y GESTIÓN - Prioridad Moderada",
+        cancel_event=cancel_event,
+    )
+    seleccionar_opcion_kendo(
+        driver,
+        wait,
+        "cmbSpecialistGroup",
+        "MESA DE SERVICIO - SOPORTE PRESENCIAL",
+        cancel_event=cancel_event,
+    )
+    seleccionar_opcion_kendo(
+        driver,
+        wait,
+        "cmbSpecialist",
+        "Nilson Daniel Botero Alzate",
+        cancel_event=cancel_event,
+    )
+    abrir_pestana_campos_extendidos(driver, wait, cancel_event)
+    seleccionar_opcion_kendo(
+        driver,
+        wait,
+        "additional-714",
+        "No Crítico",
+        abrir_por_clic=True,
+        cancel_event=cancel_event,
+    )
+
+
+def xpath_fila_caso(identificador: str) -> str:
+    if identificador.isdigit():
+        return f"//tr[.//td[normalize-space(.) = '{identificador}']]"
+    return (
+        f"//tr[.//td[contains(translate(normalize-space(.), ' ', ''), "
+        f"'{identificador}')]]"
+    )
+
+
+def xpath_celda_caso(identificador: str) -> str:
+    if identificador.isdigit():
+        return (
+            f"{xpath_fila_caso(identificador)}//td[normalize-space(.) = "
+            f"'{identificador}']//a[normalize-space(.) = '{identificador}']"
+        )
+    return (
+        f"{xpath_fila_caso(identificador)}//td[contains("
+        f"translate(normalize-space(.), ' ', ''), '{identificador}')]//a[contains("
+        f"translate(normalize-space(.), ' ', ''), '{identificador}')]"
+    )

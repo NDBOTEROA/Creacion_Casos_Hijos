@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+.venv/
+
+# Credenciales: nunca deben volver al repositorio.
+.env
+Credenciales.env
+
+# Logs y capturas de diagnóstico.
+logs/
+logs/*.log
+logs/captures/*
+!logs/.gitkeep
