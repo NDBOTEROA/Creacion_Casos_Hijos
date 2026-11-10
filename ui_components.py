@@ -106,8 +106,8 @@ class ControladorAutomatizacion:
     def solicitar_cancelacion(self) -> None:
         self.cancel_event.set()
 
-    def notificar_fin(self, exito: bool) -> None:
-        self.eventos.put(("fin", exito))
+    def notificar_fin(self, exito: bool, resumen: dict | None = None) -> None:
+        self.eventos.put(("fin", exito, resumen))
 
     def notificar_estado(self, indice: int, exito: bool, estado: str) -> None:
         self.eventos.put(("estado", indice, exito, estado))

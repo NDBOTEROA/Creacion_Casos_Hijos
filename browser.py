@@ -571,6 +571,32 @@ def abrir_formulario_caso_hijo(
     return ventana_lista
 
 
+def remover_ci_seleccionado(
+    driver: webdriver.Chrome,
+    segundos: float = 5,
+    motivo: str = "CI anterior removido.",
+) -> bool:
+    """Hace clic en la 'x' que limpia el CI del formulario.
+
+    Equivale a $('a[ng-click="remove(\'Ci\')"]')[0].click(). Si el enlace no
+    existe (no hay CI puesto) devuelve False sin interrumpir el flujo.
+    """
+    try:
+        # El selector se pasa como argumento de Selenium: dentro de un string
+        # de JavaScript embebido en Python las comillas se rompen.
+        enlace = WebDriverWait(driver, segundos).until(
+            EC.presence_of_element_located(
+                (By.CSS_SELECTOR, 'a[ng-click="remove(\'Ci\')"]')
+            )
+        )
+        driver.execute_script("arguments[0].click();", enlace)
+    except (TimeoutException, WebDriverException):
+        print("No hay CI que remover; se continúa.")
+        return False
+    print(motivo)
+    return True
+
+
 def completar_formulario_caso_hijo(
     driver: webdriver.Chrome,
     wait: WebDriverWait,
@@ -603,18 +629,7 @@ def completar_formulario_caso_hijo(
     print("Tipo de registro seleccionado: PRESENCIAL")
 
     comprobar_cancelacion(cancel_event)
-    try:
-        # Se pasa el selector como argumento: dentro de un string de Python
-        # el \' se convertía en ' y rompía el JavaScript.
-        enlace_remover_ci = WebDriverWait(driver, 5).until(
-            EC.presence_of_element_located(
-                (By.CSS_SELECTOR, 'a[ng-click="remove(\'Ci\')"]')
-            )
-        )
-        driver.execute_script("arguments[0].click();", enlace_remover_ci)
-        print("CI anterior removido.")
-    except TimeoutException:
-        print("No hay CI previo que remover; se continúa.")
+    remover_ci_seleccionado(driver)
 
     campo_ci = wait.until(EC.element_to_be_clickable((By.ID, "searcherCi")))
     animar_clic(driver, campo_ci, "campo CI", cancel_event)
@@ -633,6 +648,10 @@ def completar_formulario_caso_hijo(
     try:
         resultados_ci = WebDriverWait(driver, 8).until(encontrar_resultados_ci)
     except TimeoutException:
+        # No hubo coincidencia: se limpia lo que quedó escrito en el buscador
+        # antes de pasar al asunto, para no guardar un CI a medio digitar.
+        comprobar_cancelacion(cancel_event)
+        remover_ci_seleccionado(driver, segundos=2, motivo="Buscador de CI limpiado.")
         asunto = f"{ci} - {asunto}"
         print(
             f"No se encontró el CI {ci}; se usará como prefijo del asunto: {asunto!r}"

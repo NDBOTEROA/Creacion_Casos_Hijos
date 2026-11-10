@@ -66,7 +66,7 @@ def automatizar_caso_hijo(
     detalles: list[tuple[str, str]],
     credenciales: tuple[str, str],
     cancel_event: threading.Event,
-    on_finalizar: Callable[[bool], None] | None = None,
+    on_finalizar: Callable[..., None] | None = None,
     on_estado: Callable[[int, bool, str], None] | None = None,
 ) -> None:
     print(
@@ -102,6 +102,12 @@ def automatizar_caso_hijo(
         abrir_modulo(driver, tipo_caso, cancel_event)
 
         todos_exitosos = True
+        resumen = {
+            "total": len(detalles),
+            "completados": 0,
+            "fallidos": 0,
+            "cancelados": 0,
+        }
         for indice, (ci, asunto) in enumerate(detalles):
             comprobar_cancelacion(cancel_event)
             if on_estado:
@@ -118,16 +124,19 @@ def automatizar_caso_hijo(
                 completar_formulario_caso_hijo(driver, wait, ci, asunto, cancel_event)
                 guardar_y_salir_caso_hijo(driver, wait, ventana_lista, cancel_event)
                 comprobar_cancelacion(cancel_event)
+                resumen["completados"] += 1
                 if on_estado:
                     on_estado(indice, True, "completado")
             except AutomatizacionCancelada:
                 logging.info("Automatización cancelada durante la fila %s.", indice + 1)
                 todos_exitosos = False
+                resumen["cancelados"] = len(detalles) - resumen["completados"]
                 if on_estado:
                     on_estado(indice, False, "cancelado")
                 break
             except (TimeoutException, WebDriverException, RuntimeError) as error:
                 todos_exitosos = False
+                resumen["fallidos"] += 1
                 print(f"Falló el caso hijo {indice + 1}.")
                 traceback.print_exc()
                 logging.exception("Falló la fila %s (CI=%s).", indice + 1, ci)
@@ -148,9 +157,22 @@ def automatizar_caso_hijo(
                 except (TimeoutException, WebDriverException):
                     print("No se pudo recuperar la vista del caso padre.")
 
+        logging.info(
+            "Resumen: %s de %s completados, %s fallidos, %s cancelados.",
+            resumen["completados"],
+            resumen["total"],
+            resumen["fallidos"],
+            resumen["cancelados"],
+        )
         if on_finalizar:
-            on_finalizar(todos_exitosos)
-        input("Presiona Enter en la terminal para cerrar el navegador...")
+            on_finalizar(todos_exitosos, resumen)
+        if todos_exitosos:
+            # Todo salió bien: el navegador se cierra solo en el finally.
+            print("Todos los registros se crearon. Cerrando el navegador...")
+        else:
+            # Quedó algo por revisar: la ventana sigue abierta hasta que se
+            # confirme en la terminal, igual que antes.
+            input("Presiona Enter en la terminal para cerrar el navegador...")
 
     except AutomatizacionCancelada:
         logging.info("Automatización cancelada por el usuario.")
@@ -182,7 +204,7 @@ def iniciar_automatizacion(
     detalles: list[tuple[str, str]],
     credenciales: tuple[str, str],
     cancel_event: threading.Event,
-    on_finalizar: Callable[[bool], None] | None = None,
+    on_finalizar: Callable[..., None] | None = None,
     on_estado: Callable[[int, bool, str], None] | None = None,
 ) -> None:
     hilo = threading.Thread(

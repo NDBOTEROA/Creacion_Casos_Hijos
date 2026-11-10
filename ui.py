@@ -133,7 +133,7 @@ def seleccionar_caso_padre(
             str,
             list[tuple[str, str]],
             threading.Event,
-            Callable[[bool], None],
+            Callable[..., None],
             Callable[[int, bool, str], None],
         ],
         None,
@@ -434,6 +434,102 @@ def seleccionar_caso_padre(
         font=(FONT, 11, "bold"),
     )
     leyenda_carga.pack(padx=46, pady=(18, 34))
+
+    # Capa final: confirma de un vistazo que todos los registros se crearon.
+    capa_resumen = tk.Frame(ventana, bg=COLORS["app_bg"])
+    tarjeta_resumen = tk.Frame(
+        capa_resumen,
+        bg=COLORS["surface"],
+        highlightthickness=1,
+        highlightbackground=COLORS["line_dark"],
+    )
+    tarjeta_resumen.place(relx=0.5, rely=0.5, anchor="center")
+    marca_resumen = tk.Label(
+        tarjeta_resumen,
+        text="✓",
+        bg=COLORS["success_soft"],
+        fg=COLORS["success"],
+        font=(FONT, 30, "bold"),
+        width=3,
+        pady=4,
+    )
+    marca_resumen.pack(padx=52, pady=(36, 18))
+    titulo_resumen = tk.Label(
+        tarjeta_resumen,
+        text="¡Todo listo!",
+        bg=COLORS["surface"],
+        fg=COLORS["ink"],
+        font=(FONT, 15, "bold"),
+    )
+    titulo_resumen.pack(padx=52)
+    detalle_resumen = tk.Label(
+        tarjeta_resumen,
+        text="",
+        bg=COLORS["surface"],
+        fg=COLORS["muted"],
+        font=(FONT, 10),
+        wraplength=320,
+        justify="center",
+    )
+    detalle_resumen.pack(padx=52, pady=(10, 22))
+    acciones_resumen = tk.Frame(tarjeta_resumen, bg=COLORS["surface"])
+    acciones_resumen.pack(padx=52, pady=(0, 34))
+    ttk.Button(
+        acciones_resumen,
+        text="Ver registros",
+        style="Secondary.TButton",
+        command=lambda: capa_resumen.place_forget(),
+    ).pack(side="left", padx=(0, 10))
+    ttk.Button(
+        acciones_resumen,
+        text="Cerrar",
+        style="Primary.TButton",
+        command=lambda: ventana.destroy(),
+    ).pack(side="left")
+
+    def mostrar_resumen_final(exito: bool, resumen: dict | None = None) -> None:
+        datos = resumen or {}
+        total = datos.get("total", len(filas))
+        completados = datos.get("completados", total if exito else 0)
+        fallidos = datos.get("fallidos", 0)
+        cancelados = datos.get("cancelados", 0)
+        plural = "registro" if total == 1 else "registros"
+
+        if exito:
+            marca_resumen.configure(
+                text="✓", bg=COLORS["success_soft"], fg=COLORS["success"]
+            )
+            titulo_resumen.configure(text="¡Todo listo!")
+            detalle_resumen.configure(
+                text=(
+                    f"Se crearon los {total} {plural} sin ningún problema.\n"
+                    "El navegador ya se cerró."
+                )
+            )
+            actualizar_estado(
+                f"✓ Completado: {completados} de {total} {plural} creados sin errores.",
+                "success",
+            )
+        else:
+            partes = [f"{completados} de {total} {plural} creados"]
+            if fallidos:
+                partes.append(f"{fallidos} con error")
+            if cancelados:
+                partes.append(f"{cancelados} sin procesar")
+            marca_resumen.configure(
+                text="!", bg=COLORS["danger_soft"], fg=COLORS["danger"]
+            )
+            titulo_resumen.configure(text="Terminó con novedades")
+            detalle_resumen.configure(
+                text=(
+                    " · ".join(partes)
+                    + ".\nRevisa el navegador y las capturas en logs/captures."
+                )
+            )
+            actualizar_estado(" · ".join(partes) + ".", "danger")
+
+        capa_resumen.place(relx=0, rely=0, relwidth=1, relheight=1)
+        capa_resumen.lift()
 
     cuadros_gif: list[ImageTk.PhotoImage] = []
     duracion_gif = [80]
@@ -804,6 +900,9 @@ def seleccionar_caso_padre(
                 break
             if evento[0] == "fin":
                 _detener_animacion_paso_03(evento[1])
+                mostrar_resumen_final(
+                    evento[1], evento[2] if len(evento) > 2 else None
+                )
             elif evento[0] == "estado":
                 actualizar_estado_fila(evento[1], evento[2], evento[3])
             elif evento[0] == "excel":
@@ -815,8 +914,8 @@ def seleccionar_caso_padre(
 
     ventana.after(200, _procesar_cola_ui)
 
-    def notificar_fin(exito: bool) -> None:
-        controlador.notificar_fin(exito)
+    def notificar_fin(exito: bool, resumen: dict | None = None) -> None:
+        controlador.notificar_fin(exito, resumen)
 
     def notificar_estado(indice: int, exito: bool, estado: str) -> None:
         controlador.notificar_estado(indice, exito, estado)
