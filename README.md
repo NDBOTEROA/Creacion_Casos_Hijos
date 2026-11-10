@@ -12,10 +12,8 @@ Instala esto **antes** de ejecutar el programa:
 
 | Requisito | Versión | Cómo obtenerlo |
 |---|---|---|
-| Windows | 10 u 11 | — |
 | Google Chrome | **157 o superior** | https://www.google.com/chrome/ |
 | Python | 3.11 o superior | https://www.python.org/downloads/windows/ (marca *Add python.exe to PATH*) |
-| ChromeDriver | la misma versión mayor de Chrome | Ya viene incluido: `chromedriver.exe` (157.0.8103.38) |
 
 Además necesitas:
 
