@@ -602,6 +602,20 @@ def completar_formulario_caso_hijo(
     animar_clic(driver, opcion_tipo, "tipo de registro PRESENCIAL", cancel_event)
     print("Tipo de registro seleccionado: PRESENCIAL")
 
+    comprobar_cancelacion(cancel_event)
+    try:
+        # Se pasa el selector como argumento: dentro de un string de Python
+        # el \' se convertía en ' y rompía el JavaScript.
+        enlace_remover_ci = WebDriverWait(driver, 5).until(
+            EC.presence_of_element_located(
+                (By.CSS_SELECTOR, 'a[ng-click="remove(\'Ci\')"]')
+            )
+        )
+        driver.execute_script("arguments[0].click();", enlace_remover_ci)
+        print("CI anterior removido.")
+    except TimeoutException:
+        print("No hay CI previo que remover; se continúa.")
+
     campo_ci = wait.until(EC.element_to_be_clickable((By.ID, "searcherCi")))
     animar_clic(driver, campo_ci, "campo CI", cancel_event)
     campo_ci.clear()
