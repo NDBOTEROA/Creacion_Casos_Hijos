@@ -116,8 +116,9 @@ class ControladorAutomatizacion:
         self,
         casos: list[tuple[str, str]] | None,
         error: str | None,
+        caso_padre: str = "",
     ) -> None:
-        self.eventos.put(("excel", casos, error))
+        self.eventos.put(("excel", casos, error, caso_padre))
 
     def extraer_eventos(self) -> Iterator[tuple[Any, ...]]:
         while True:

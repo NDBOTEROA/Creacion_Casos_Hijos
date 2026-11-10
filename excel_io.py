@@ -14,25 +14,41 @@ HOJA_DATOS = "Datos"
 HOJA_INSTRUCCIONES = "Instrucciones"
 COLUMNA_CI = "CI / ACTIVO"
 COLUMNA_ASUNTO = "ASUNTO"
+ETIQUETA_CASO_PADRE = "CASO PADRE"
 MAX_CI = 6
 MAX_ASUNTO = 130
 
 # Hasta dónde se extienden validaciones y filtros de la plantilla vacía.
 _FILAS_PLANTILLA = 500
+# Bloque superior: A1 lleva la etiqueta y B1 el número del caso padre.
+_FILA_CASO_PADRE = 1
+_FILA_ENCABEZADO = 3
+_PRIMERA_FILA_DATOS = _FILA_ENCABEZADO + 1
+_ULTIMA_FILA = _PRIMERA_FILA_DATOS + _FILAS_PLANTILLA - 1
+# Hasta qué fila se busca el encabezado al leer, para seguir aceptando
+# plantillas antiguas que lo tenían en la fila 1.
+_LIMITE_BUSQUEDA_ENCABEZADO = 15
 
 _RELLENO_ENCABEZADO = PatternFill("solid", fgColor="C56B45")
+_RELLENO_CASO_PADRE = PatternFill("solid", fgColor="F8EDE6")
 _FUENTE_ENCABEZADO = Font(name="Segoe UI", bold=True, color="FFFFFF", size=11)
 _FUENTE_TITULO = Font(name="Segoe UI", bold=True, size=14, color="292D32")
 _FUENTE_CUERPO = Font(name="Segoe UI", size=10)
+_FUENTE_CASO_PADRE = Font(name="Segoe UI", bold=True, size=11, color="A94F2E")
+_FUENTE_PISTA = Font(name="Segoe UI", size=9, italic=True, color="77736C")
 
 _INSTRUCCIONES = [
     "Ve a la hoja Datos.",
+    f"En la celda B1 («{ETIQUETA_CASO_PADRE}») escribe el número del caso padre; "
+    "la aplicación lo carga solo al subir el archivo.",
+    "El caso padre admite el número (por ejemplo 123456) o el código completo "
+    "(por ejemplo RF-2024-1-123). Puedes dejarlo vacío y escribirlo en la aplicación.",
     "Escribe un CI o activo por fila en la columna CI / ACTIVO.",
     "Escribe el asunto que debe llevar el caso hijo en la columna ASUNTO.",
     f"El CI admite máximo {MAX_CI} caracteres y el asunto máximo {MAX_ASUNTO}.",
     "No cambies los nombres de las columnas ni agregues columnas adicionales.",
     "Las filas vacías se ignoran; puedes pegar muchas filas de una sola vez.",
-    "El caso padre y el tipo de caso se eligen en la aplicación, no aquí.",
+    "El tipo de caso (Requerimiento o Incidente) se elige en la aplicación, no aquí.",
     "Guarda el archivo como XLSX y cárgalo desde la aplicación.",
 ]
 
@@ -67,16 +83,38 @@ def crear_plantilla(ruta: str | Path) -> Path:
     datos = libro.active
     assert datos is not None
     datos.title = HOJA_DATOS
-    datos.append([COLUMNA_CI, COLUMNA_ASUNTO])
-    for celda in datos[1]:
+
+    # Bloque del caso padre, encima de la tabla.
+    celda_etiqueta = datos.cell(row=_FILA_CASO_PADRE, column=1, value=ETIQUETA_CASO_PADRE)
+    celda_etiqueta.fill = _RELLENO_ENCABEZADO
+    celda_etiqueta.font = _FUENTE_ENCABEZADO
+    celda_etiqueta.alignment = Alignment(horizontal="left", vertical="center")
+    celda_valor = datos.cell(row=_FILA_CASO_PADRE, column=2)
+    celda_valor.fill = _RELLENO_CASO_PADRE
+    celda_valor.font = _FUENTE_CASO_PADRE
+    celda_valor.alignment = Alignment(horizontal="left", vertical="center")
+    # Formato texto: evita que Excel convierta el número a notación científica.
+    celda_valor.number_format = "@"
+    celda_pista = datos.cell(
+        row=_FILA_CASO_PADRE,
+        column=3,
+        value="Opcional. Si lo escribes aquí, la aplicación lo carga sola.",
+    )
+    celda_pista.font = _FUENTE_PISTA
+    datos.row_dimensions[_FILA_CASO_PADRE].height = 22
+    datos.row_dimensions[_FILA_CASO_PADRE + 1].height = 8
+
+    encabezados = ((1, COLUMNA_CI), (2, COLUMNA_ASUNTO))
+    for columna, titulo in encabezados:
+        celda = datos.cell(row=_FILA_ENCABEZADO, column=columna, value=titulo)
         celda.fill = _RELLENO_ENCABEZADO
         celda.font = _FUENTE_ENCABEZADO
         celda.alignment = Alignment(horizontal="left", vertical="center")
-    datos.row_dimensions[1].height = 22
+    datos.row_dimensions[_FILA_ENCABEZADO].height = 22
     datos.column_dimensions["A"].width = 18
     datos.column_dimensions["B"].width = 72
-    datos.freeze_panes = "A2"
-    datos.auto_filter.ref = f"A1:B{_FILAS_PLANTILLA}"
+    datos.freeze_panes = f"A{_PRIMERA_FILA_DATOS}"
+    datos.auto_filter.ref = f"A{_FILA_ENCABEZADO}:B{_ULTIMA_FILA}"
 
     for columna, maximo, etiqueta in (
         ("A", MAX_CI, "El CI o activo"),
@@ -92,7 +130,7 @@ def crear_plantilla(ruta: str | Path) -> Path:
         validacion.errorTitle = "Texto demasiado largo"
         validacion.error = f"{etiqueta} admite máximo {maximo} caracteres."
         datos.add_data_validation(validacion)
-        validacion.add(f"{columna}2:{columna}{_FILAS_PLANTILLA}")
+        validacion.add(f"{columna}{_PRIMERA_FILA_DATOS}:{columna}{_ULTIMA_FILA}")
 
     instrucciones = libro.create_sheet(HOJA_INSTRUCCIONES)
     instrucciones.column_dimensions["A"].width = 8
@@ -114,11 +152,30 @@ def crear_plantilla(ruta: str | Path) -> Path:
     return destino
 
 
-def leer_casos_desde_excel(ruta: str | Path) -> list[tuple[str, str]]:
-    """Devuelve los pares (ci, asunto) de la hoja Datos.
+def _buscar_caso_padre(filas_previas: list[tuple]) -> str:
+    """Toma el valor de la celda contigua a la etiqueta «CASO PADRE».
 
-    Lanza `ErrorPlantilla` con el detalle por fila si algún registro es inválido,
-    de modo que la carga se cancele completa en vez de entrar a medias.
+    Solo mira la celda de al lado: si se recorriera toda la fila, el texto de
+    ayuda que acompaña a la etiqueta se confundiría con el caso padre.
+    """
+    etiqueta = ETIQUETA_CASO_PADRE.casefold()
+    for celdas in filas_previas:
+        for posicion, celda in enumerate(celdas):
+            if _texto(celda).casefold().rstrip(":").strip() != etiqueta:
+                continue
+            if posicion + 1 < len(celdas):
+                return _texto(celdas[posicion + 1])
+            return ""
+    return ""
+
+
+def leer_casos_desde_excel(ruta: str | Path) -> tuple[str, list[tuple[str, str]]]:
+    """Devuelve (caso_padre, [(ci, asunto), ...]) de la hoja Datos.
+
+    `caso_padre` es el texto crudo de la celda, o "" si la plantilla no lo trae;
+    quien llama decide si es válido. Lanza `ErrorPlantilla` con el detalle por
+    fila si algún registro es inválido, de modo que la carga se cancele completa
+    en vez de entrar a medias.
     """
     libro = load_workbook(Path(ruta), read_only=True, data_only=True)
     try:
@@ -129,22 +186,35 @@ def leer_casos_desde_excel(ruta: str | Path) -> list[tuple[str, str]]:
         hoja = libro[HOJA_DATOS]
         filas = hoja.iter_rows(values_only=True)
 
-        encabezado = next(filas, None)
-        if encabezado is None:
-            raise ErrorPlantilla(["La hoja Datos está vacía."])
+        # El encabezado se busca en las primeras filas en vez de darlo por hecho
+        # en la 1: así siguen sirviendo las plantillas anteriores al caso padre.
+        titulos: list[str] = []
+        fila_encabezado = 0
+        filas_previas: list[tuple] = []
+        for numero_fila, celdas in enumerate(filas, start=1):
+            posibles = [_texto(celda).casefold() for celda in celdas]
+            if COLUMNA_CI.casefold() in posibles and COLUMNA_ASUNTO.casefold() in posibles:
+                titulos = posibles
+                fila_encabezado = numero_fila
+                break
+            filas_previas.append(celdas)
+            if numero_fila >= _LIMITE_BUSQUEDA_ENCABEZADO:
+                break
 
-        titulos = [_texto(celda).casefold() for celda in encabezado]
-        try:
-            col_ci = titulos.index(COLUMNA_CI.casefold())
-            col_asunto = titulos.index(COLUMNA_ASUNTO.casefold())
-        except ValueError:
+        if not titulos:
+            if not filas_previas:
+                raise ErrorPlantilla(["La hoja Datos está vacía."])
             raise ErrorPlantilla(
                 [f"Faltan las columnas «{COLUMNA_CI}» y «{COLUMNA_ASUNTO}» en la hoja Datos."]
-            ) from None
+            )
+
+        caso_padre = _buscar_caso_padre(filas_previas)
+        col_ci = titulos.index(COLUMNA_CI.casefold())
+        col_asunto = titulos.index(COLUMNA_ASUNTO.casefold())
 
         casos: list[tuple[str, str]] = []
         errores: list[str] = []
-        for numero_fila, celdas in enumerate(filas, start=2):
+        for numero_fila, celdas in enumerate(filas, start=fila_encabezado + 1):
             ci = _texto(celdas[col_ci]) if col_ci < len(celdas) else ""
             asunto = _texto(celdas[col_asunto]) if col_asunto < len(celdas) else ""
             if not ci and not asunto:
@@ -167,6 +237,6 @@ def leer_casos_desde_excel(ruta: str | Path) -> list[tuple[str, str]]:
             raise ErrorPlantilla(errores)
         if not casos:
             raise ErrorPlantilla(["La hoja Datos no tiene registros para cargar."])
-        return casos
+        return caso_padre, casos
     finally:
         libro.close()

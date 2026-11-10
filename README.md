@@ -104,6 +104,22 @@ podrá contactar el dominio y se mostrará un mensaje indicándolo.
    ejemplo y **Cargar Excel** para subirlo lleno.
 3. Presiona **Continuar**. Se abre Chrome y los registros se procesan en orden.
 
+### La plantilla de Excel
+
+En la hoja **Datos**:
+
+| Celda | Contenido |
+|---|---|
+| **B1** | Número del caso padre (`123456` o `RF-2024-1-123`). **Opcional**: si lo escribes, al cargar el archivo la aplicación lo pone sola en la casilla de caso padre. |
+| **A4** en adelante | CI o activo, uno por fila (máx. 6 caracteres). |
+| **B4** en adelante | Asunto del caso hijo (máx. 130 caracteres). |
+
+El **tipo de caso** (Requerimiento o Incidente) se sigue eligiendo en la
+aplicación, no en el Excel. Si el caso padre del archivo tiene un formato que no
+se reconoce, se carga igual en la casilla y la aplicación avisa para que lo
+corrijas antes de continuar. Las plantillas viejas (sin la celda de caso padre)
+se siguen cargando sin problema.
+
 Mientras corre:
 
 - Cada fila muestra su estado: `●` procesando, `✓` creado, `✗` con error.

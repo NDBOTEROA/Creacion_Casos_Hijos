@@ -195,6 +195,8 @@ def seleccionar_caso_padre(
     # Durante una carga masiva se omiten los refrescos por fila; al terminar
     # se hace uno solo, porque recalcular el scroll 500 veces congela la UI.
     carga_en_bloque = [False]
+    # [texto tal como venía en el Excel, versión normalizada o ""].
+    caso_padre_cargado = ["", ""]
     registros_panel = RegistrosPanel(filas, filtro_estado, filtro_ci)
     caso_padre_panel: CasoPadrePanel | None = None
     barra_acciones: BarraAcciones | None = None
@@ -596,13 +598,13 @@ def seleccionar_caso_padre(
 
     def _leer_excel_en_segundo_plano(origen: str) -> None:
         try:
-            casos = leer_casos_desde_excel(origen)
+            caso_padre, casos = leer_casos_desde_excel(origen)
         except ErrorPlantilla as error:
             controlador.notificar_excel(None, "\n".join(error.errores))
         except Exception as error:  # openpyxl falla de muchas formas con archivos dañados
             controlador.notificar_excel(None, f"No se pudo leer el archivo.\n\n{error}")
         else:
-            controlador.notificar_excel(casos, None)
+            controlador.notificar_excel(casos, None, caso_padre)
 
     def cargar_excel() -> None:
         if proceso_iniciado:
@@ -645,11 +647,24 @@ def seleccionar_caso_padre(
         actualizar_scroll()
         actualizar_boton()
         mostrar_cargando(False)
-        actualizar_estado(f"Se cargaron {total} registros desde el Excel.", "success")
+
+        mensaje = f"Se cargaron {total} registros desde el Excel."
+        tono = "success"
+        crudo, normalizado = caso_padre_cargado
+        if crudo and normalizado:
+            mensaje += f" Caso padre {normalizado} tomado del archivo."
+        elif crudo:
+            mensaje += (
+                f" Ojo: el caso padre «{crudo}» del archivo no tiene un formato"
+                " válido; corrígelo arriba."
+            )
+            tono = "danger"
+        actualizar_estado(mensaje, tono)
 
     def terminar_carga_excel(
         casos: list[tuple[str, str]] | None,
         error: str | None,
+        caso_padre: str = "",
     ) -> None:
         if error is not None or not casos:
             mostrar_cargando(False)
@@ -660,6 +675,16 @@ def seleccionar_caso_padre(
             messagebox.showerror("No se cargó el Excel", detalle, parent=ventana)
             actualizar_estado("La carga se canceló: revisa el archivo.", "danger")
             return
+
+        # El caso padre se escribe antes de insertar las filas: al hacerlo se
+        # dispara el trace que limpia el estado, y el mensaje final quedaría
+        # borrado si se hiciera al revés.
+        crudo = caso_padre.strip()
+        normalizado = normalizar_identificador_caso(crudo) if crudo else None
+        caso_padre_cargado[0] = crudo
+        caso_padre_cargado[1] = normalizado or ""
+        if crudo:
+            caso_var.set(normalizado or crudo)
 
         carga_en_bloque[0] = True
         mostrar_cargando(True, f"Cargando {len(casos)} registros…")
@@ -906,7 +931,9 @@ def seleccionar_caso_padre(
             elif evento[0] == "estado":
                 actualizar_estado_fila(evento[1], evento[2], evento[3])
             elif evento[0] == "excel":
-                terminar_carga_excel(evento[1], evento[2])
+                terminar_carga_excel(
+                    evento[1], evento[2], evento[3] if len(evento) > 3 else ""
+                )
         try:
             ventana.after(200, _procesar_cola_ui)
         except tk.TclError:
