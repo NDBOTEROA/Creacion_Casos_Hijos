@@ -14,4 +14,13 @@ dependencies = [
 ]
 
 [tool.setuptools]
-py-modules = ["auth", "browser", "excel_io", "main", "ui", "ui_components"]
+py-modules = [
+    "browser",
+    "excel_io",
+    "main",
+    "registro_ejecucion",
+    "ui",
+    "ui_components",
+    "validaciones",
+    "windows_credentials",
+]

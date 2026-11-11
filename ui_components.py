@@ -44,6 +44,7 @@ class RegistrosPanel:
         "Completados": "completado",
         "Fallidos": "fallido",
         "Cancelados": "cancelado",
+        "Pendientes": "pendiente",
     }
 
     def __init__(self, filas: Sequence[Any], filtro_estado: Any, filtro_ci: Any):
@@ -79,6 +80,7 @@ class RegistrosPanel:
             "fallido": ("✗", "#B84B43"),
             "procesando": ("●", "#B98539"),
             "cancelado": ("×", "#77736C"),
+            "pendiente": ("•", "#77736C"),
         }.get(estado, ("•", "#77736C"))
 
 
@@ -106,11 +108,17 @@ class ControladorAutomatizacion:
     def solicitar_cancelacion(self) -> None:
         self.cancel_event.set()
 
+    def reiniciar(self) -> None:
+        self.cancel_event.clear()
+
     def notificar_fin(self, exito: bool, resumen: dict | None = None) -> None:
         self.eventos.put(("fin", exito, resumen))
 
     def notificar_estado(self, indice: int, exito: bool, estado: str) -> None:
         self.eventos.put(("estado", indice, exito, estado))
+
+    def notificar_progreso(self, accion: str) -> None:
+        self.eventos.put(("progreso", accion))
 
     def notificar_excel(
         self,

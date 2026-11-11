@@ -2,7 +2,7 @@
 
 Aplicación de escritorio para crear casos hijos de forma secuencial en Aranda.
 La interfaz (Tkinter) recibe el caso padre y la lista de registros; el navegador
-hace el resto y se cierra solo cuando todos los registros quedan creados.
+hace el resto y se cierra automáticamente al finalizar cada lote.
 
 ---
 
@@ -120,22 +120,30 @@ se siguen cargando sin problema.
 
 Mientras corre:
 
-- Cada fila muestra su estado: `●` procesando, `✓` creado, `✗` con error.
+- Cada fila muestra su estado y el panel superior indica procesados, completados,
+  fallidos, pendientes, tiempo transcurrido y última acción.
 - El botón **Cancelar** solicita la detención; la operación web en curso
   termina antes de parar.
+- Si se detectan registros con el mismo CI y asunto, puedes continuar igualmente
+  o cancelar la carga antes de iniciar Chrome.
 
 Al terminar:
 
 - Si **todos** los registros se crearon, aparece la tarjeta **¡Todo listo!** con
   el conteo y **el navegador se cierra automáticamente**.
-- Si alguno falló, aparece **Terminó con novedades** con el detalle y el
-  navegador queda abierto para revisar (se cierra al presionar Enter en la
-  terminal).
+- Si alguno falló, aparece **Terminó con novedades** con el resumen separado por
+  completados, fallidos, cancelados y pendientes. El navegador se cierra
+  automáticamente; **Reintentar fallidos** vuelve a intentar solo esas filas.
 
 ---
 
 ## 6. Logs y capturas
 
-- Eventos: `logs/automatizacion.log`
+- Log y resumen JSON por ejecución: `logs/ejecuciones/ejecucion_<fecha>.log` y
+  `logs/ejecuciones/ejecucion_<fecha>.json`.
 - Capturas de pantalla de las filas que fallaron: `logs/captures/`, nombradas
   con el número de fila y la fecha.
+- El resumen JSON guarda conteos, caso padre y tipo, pero no credenciales ni
+  valores de CI/asunto.
+- El modo normal no requiere una terminal para finalizar. Para depuración local,
+  `ARANDA_MODO_DIAGNOSTICO=1` permite revisar Chrome antes de cerrarlo tras un error.

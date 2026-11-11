@@ -1,5 +1,5 @@
-import re
 import threading
+import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from typing import Callable, TypedDict
@@ -8,6 +8,11 @@ from pathlib import Path
 from PIL import Image, ImageSequence, ImageTk
 
 from excel_io import ErrorPlantilla, crear_plantilla, leer_casos_desde_excel
+from validaciones import (
+    describir_duplicados,
+    normalizar_identificador_caso,
+    validar_lote,
+)
 from ui_components import (
     BarraAcciones,
     CasoPadrePanel,
@@ -116,28 +121,8 @@ class FilaCaso(TypedDict):
     status: str
 
 
-def normalizar_identificador_caso(valor: str) -> str | None:
-    """Normaliza y valida el identificador de caso padre."""
-    identificador = re.sub(r"\s+", "", valor).upper()
-    if re.fullmatch(r"\d+", identificador):
-        return identificador
-    if re.fullmatch(r"(?:RF|IM)-\d+-\d+-\d+", identificador):
-        return identificador
-    return None
-
-
 def seleccionar_caso_padre(
-    on_continuar: Callable[
-        [
-            str,
-            str,
-            list[tuple[str, str]],
-            threading.Event,
-            Callable[..., None],
-            Callable[[int, bool, str], None],
-        ],
-        None,
-    ] | None = None,
+    on_continuar: Callable[..., None] | None = None,
 ) -> tuple[str, str, list[tuple[str, str]]]:
     """Muestra la UI y devuelve los datos; opcionalmente inicia el flujo sin cerrarla."""
     resultado = {
@@ -186,7 +171,13 @@ def seleccionar_caso_padre(
     boton_agregar: ttk.Button | None = None
     etiqueta_estado: ttk.Label | None = None
     etiqueta_contador: ttk.Label | None = None
+    etiqueta_progreso: tk.Label | None = None
+    etiqueta_ultima_accion: tk.Label | None = None
     proceso_iniciado = False
+    proceso_activo = [False]
+    inicio_operacion: list[float | None] = [None]
+    accion_actual = ["Esperando inicio"]
+    tarea_reloj: list[str | None] = [None]
     tipos_habilitados = True
     filtro_estado = tk.StringVar(value="Todos")
     filtro_ci = tk.StringVar()
@@ -197,6 +188,7 @@ def seleccionar_caso_padre(
     carga_en_bloque = [False]
     # [texto tal como venía en el Excel, versión normalizada o ""].
     caso_padre_cargado = ["", ""]
+    duplicados_confirmados: list[tuple[tuple[str, str], ...] | None] = [None]
     registros_panel = RegistrosPanel(filas, filtro_estado, filtro_ci)
     caso_padre_panel: CasoPadrePanel | None = None
     barra_acciones: BarraAcciones | None = None
@@ -241,6 +233,54 @@ def seleccionar_caso_padre(
         simbolo, color = registros_panel.actualizar_estado(indice, estado)
         fila["status_widget"].configure(text=simbolo, fg=color)
         aplicar_filtro()
+        actualizar_panel_progreso()
+
+    def actualizar_panel_progreso() -> None:
+        estados = [fila["status"] for fila in filas]
+        completados = estados.count("completado")
+        fallidos = estados.count("fallido")
+        cancelados = estados.count("cancelado")
+        pendientes = estados.count("pendiente")
+        en_curso = estados.count("procesando")
+        procesados = completados + fallidos + cancelados + en_curso
+        if etiqueta_progreso is not None:
+            etiqueta_progreso.configure(
+                text=(
+                    f"Procesados: {procesados} / {len(filas)}     "
+                    f"Completados: {completados}     Fallidos: {fallidos}     "
+                    f"En curso: {en_curso}     Pendientes: {pendientes}     "
+                    f"Cancelados: {cancelados}     "
+                    f"Tiempo: {_tiempo_transcurrido()}"
+                )
+            )
+        if etiqueta_ultima_accion is not None:
+            etiqueta_ultima_accion.configure(text=f"Última acción: {accion_actual[0]}")
+
+    def _tiempo_transcurrido() -> str:
+        inicio = inicio_operacion[0]
+        if inicio is None:
+            return "00:00"
+        segundos = int(time.monotonic() - inicio)
+        horas, resto = divmod(segundos, 3600)
+        minutos, segundos = divmod(resto, 60)
+        if horas:
+            return f"{horas:02d}:{minutos:02d}:{segundos:02d}"
+        return f"{minutos:02d}:{segundos:02d}"
+
+    def _actualizar_reloj() -> None:
+        if not proceso_activo[0]:
+            tarea_reloj[0] = None
+            return
+        try:
+            if not ventana.winfo_exists():
+                proceso_activo[0] = False
+                tarea_reloj[0] = None
+                return
+            actualizar_panel_progreso()
+            tarea_reloj[0] = ventana.after(1000, _actualizar_reloj)
+        except tk.TclError:
+            proceso_activo[0] = False
+            tarea_reloj[0] = None
 
     def actualizar_scroll() -> None:
         if canvas is None or carga_en_bloque[0]:
@@ -476,6 +516,13 @@ def seleccionar_caso_padre(
     detalle_resumen.pack(padx=52, pady=(10, 22))
     acciones_resumen = tk.Frame(tarjeta_resumen, bg=COLORS["surface"])
     acciones_resumen.pack(padx=52, pady=(0, 34))
+    boton_reintentar = ttk.Button(
+        acciones_resumen,
+        text="Reintentar fallidos",
+        style="Primary.TButton",
+        command=lambda: reintentar_fallidos(),
+    )
+    boton_reintentar.pack(side="left", padx=(0, 10))
     ttk.Button(
         acciones_resumen,
         text="Ver registros",
@@ -491,44 +538,50 @@ def seleccionar_caso_padre(
 
     def mostrar_resumen_final(exito: bool, resumen: dict | None = None) -> None:
         datos = resumen or {}
-        total = datos.get("total", len(filas))
-        completados = datos.get("completados", total if exito else 0)
-        fallidos = datos.get("fallidos", 0)
-        cancelados = datos.get("cancelados", 0)
-        plural = "registro" if total == 1 else "registros"
+        estados = [fila["status"] for fila in filas]
+        total = len(filas)
+        completados = estados.count("completado")
+        fallidos = estados.count("fallido")
+        cancelados = estados.count("cancelado")
+        pendientes = estados.count("pendiente") + estados.count("procesando")
+        hubo_exito = total > 0 and completados == total
+        error = datos.get("error")
+        boton_reintentar.pack_forget()
 
-        if exito:
+        if hubo_exito:
             marca_resumen.configure(
                 text="✓", bg=COLORS["success_soft"], fg=COLORS["success"]
             )
             titulo_resumen.configure(text="¡Todo listo!")
-            detalle_resumen.configure(
-                text=(
-                    f"Se crearon los {total} {plural} sin ningún problema.\n"
-                    "El navegador ya se cerró."
-                )
-            )
+            partes = [f"Total: {total}", f"Completados: {completados}"]
             actualizar_estado(
-                f"✓ Completado: {completados} de {total} {plural} creados sin errores.",
+                f"✓ Completados: {completados} de {total} registros.",
                 "success",
             )
         else:
-            partes = [f"{completados} de {total} {plural} creados"]
-            if fallidos:
-                partes.append(f"{fallidos} con error")
-            if cancelados:
-                partes.append(f"{cancelados} sin procesar")
+            partes = [
+                f"Total: {total}",
+                f"Completados: {completados}",
+                f"Fallidos: {fallidos}",
+                f"Cancelados: {cancelados}",
+                f"Pendientes: {pendientes}",
+            ]
             marca_resumen.configure(
                 text="!", bg=COLORS["danger_soft"], fg=COLORS["danger"]
             )
             titulo_resumen.configure(text="Terminó con novedades")
-            detalle_resumen.configure(
-                text=(
-                    " · ".join(partes)
-                    + ".\nRevisa el navegador y las capturas en logs/captures."
-                )
-            )
-            actualizar_estado(" · ".join(partes) + ".", "danger")
+            if fallidos:
+                boton_reintentar.pack(side="left", padx=(0, 10), before=acciones_resumen.winfo_children()[1])
+            actualizar_estado(" · ".join(partes), "danger")
+
+        texto_resumen = "\n".join(partes)
+        if datos.get("cancelada_por_usuario"):
+            texto_resumen += "\nLa operación se canceló por solicitud del usuario."
+        if error:
+            texto_resumen += f"\n\n{error}"
+        elif not hubo_exito:
+            texto_resumen += "\nRevisa el log de esta ejecución y las capturas disponibles."
+        detalle_resumen.configure(text=texto_resumen)
 
         capa_resumen.place(relx=0, rely=0, relwidth=1, relheight=1)
         capa_resumen.lift()
@@ -676,6 +729,11 @@ def seleccionar_caso_padre(
             actualizar_estado("La carga se canceló: revisa el archivo.", "danger")
             return
 
+        if not confirmar_duplicados(casos, "Cancelar carga"):
+            mostrar_cargando(False)
+            actualizar_estado("La carga del Excel se canceló.", "danger")
+            return
+
         # El caso padre se escribe antes de insertar las filas: al hacerlo se
         # dispara el trace que limpia el estado, y el mensaje final quedaría
         # borrado si se hiciera al revés.
@@ -692,33 +750,50 @@ def seleccionar_caso_padre(
             eliminar_fila(fila)
         _insertar_por_lotes(list(casos), len(casos))
 
-    def confirmar() -> None:
+    def _firma_detalles(detalles: list[tuple[str, str]]) -> tuple[tuple[str, str], ...]:
+        return tuple(
+            (ci.strip().casefold(), asunto.strip().casefold())
+            for ci, asunto in detalles
+        )
+
+    def confirmar_duplicados(
+        detalles: list[tuple[str, str]],
+        accion_cancelar: str,
+    ) -> bool:
+        descripcion = describir_duplicados(detalles)
+        if not descripcion:
+            return True
+        firma = _firma_detalles(detalles)
+        if firma == duplicados_confirmados[0]:
+            return True
+        continuar = messagebox.askyesno(
+            "Registros duplicados",
+            f"{descripcion}\n\nPuedes continuar igualmente o {accion_cancelar.lower()}.",
+            parent=ventana,
+        )
+        if continuar:
+            duplicados_confirmados[0] = firma
+        return continuar
+
+    def iniciar_lote(
+        detalles: list[tuple[str, str]],
+        indices_origen: list[int] | None = None,
+    ) -> None:
         nonlocal proceso_iniciado, tipos_habilitados
-        if proceso_iniciado:
-            return
-        caso = normalizar_identificador_caso(caso_var.get())
-        if not caso:
-            actualizar_estado("El identificador del caso padre no es válido.", "danger")
-            campo_caso.focus_set()
-            return
-
-        detalles = registros_panel.detalles()
-        if not detalles or any(not ci or not asunto for ci, asunto in detalles):
-            actualizar_estado("Completa el CI y el asunto de cada registro.", "danger")
-            return
-
-        resultado["tipo"] = tipo.get()
-        resultado["caso"] = caso
-        resultado["detalles"] = detalles
-
-        if on_continuar is None:
-            ventana.destroy()
-            return
-
+        controlador.reiniciar()
+        if tarea_reloj[0] is not None:
+            try:
+                ventana.after_cancel(tarea_reloj[0])
+            except tk.TclError:
+                pass
+            tarea_reloj[0] = None
         proceso_iniciado = True
+        proceso_activo[0] = True
+        inicio_operacion[0] = time.monotonic()
+        accion_actual[0] = "Preparando la sesión de Aranda"
         if barra_acciones is not None:
             barra_acciones.iniciar()
-        if caso_padre_panel is not None:
+        if caso_padre_panel is not None and tipos_habilitados:
             caso_padre_panel.bloquear(_pintar_opciones)
         tipos_habilitados = False
         for habilitar in habilitadores_excel:
@@ -731,15 +806,65 @@ def seleccionar_caso_padre(
             "El navegador se está preparando. Puedes cancelar la sesión desde aquí.",
             "success",
         )
+        actualizar_panel_progreso()
         _iniciar_animacion_paso_03()
-        on_continuar(
-            tipo.get(),
-            caso,
-            detalles,
-            cancel_event,
-            notificar_fin,
-            notificar_estado,
-        )
+        _actualizar_reloj()
+        if on_continuar is not None:
+            on_continuar(
+                tipo.get(),
+                resultado["caso"],
+                detalles,
+                cancel_event,
+                notificar_fin,
+                notificar_estado,
+                notificar_progreso,
+                indices_origen,
+            )
+
+    def confirmar() -> None:
+        if proceso_iniciado:
+            return
+        caso = normalizar_identificador_caso(caso_var.get())
+        detalles = registros_panel.detalles()
+        errores = validar_lote(tipo.get(), caso_var.get(), detalles)
+        if errores:
+            mensaje = "\n".join(errores)
+            actualizar_estado("Hay datos que debes corregir antes de continuar.", "danger")
+            messagebox.showerror("Lote inválido", mensaje, parent=ventana)
+            if normalizar_identificador_caso(caso_var.get()) is None:
+                campo_caso.focus_set()
+            return
+        assert caso is not None
+        if not confirmar_duplicados(detalles, "cancelar"):
+            actualizar_estado("Revisa los registros duplicados antes de continuar.", "danger")
+            return
+
+        resultado["tipo"] = tipo.get()
+        resultado["caso"] = caso
+        resultado["detalles"] = detalles
+
+        if on_continuar is None:
+            ventana.destroy()
+            return
+        iniciar_lote(detalles)
+
+    def reintentar_fallidos() -> None:
+        indices = [
+            indice for indice, fila in enumerate(filas)
+            if fila["status"] == "fallido"
+        ]
+        if not indices:
+            return
+        capa_resumen.place_forget()
+        filtro_estado.set("Todos")
+        filtro_ci.set("")
+        for indice in indices:
+            actualizar_estado_fila(indice, False, "pendiente")
+        detalles = [
+            (filas[indice]["ci"].get().strip(), filas[indice]["asunto"].get().strip())
+            for indice in indices
+        ]
+        iniciar_lote(detalles, indices)
 
     def cancelar() -> None:
         if proceso_iniciado:
@@ -924,12 +1049,19 @@ def seleccionar_caso_padre(
             if evento is None:
                 break
             if evento[0] == "fin":
-                _detener_animacion_paso_03(evento[1])
+                proceso_activo[0] = False
+                exito_global = bool(filas) and all(
+                    fila["status"] == "completado" for fila in filas
+                )
+                _detener_animacion_paso_03(exito_global)
                 mostrar_resumen_final(
                     evento[1], evento[2] if len(evento) > 2 else None
                 )
             elif evento[0] == "estado":
                 actualizar_estado_fila(evento[1], evento[2], evento[3])
+            elif evento[0] == "progreso":
+                accion_actual[0] = evento[1]
+                actualizar_panel_progreso()
             elif evento[0] == "excel":
                 terminar_carga_excel(
                     evento[1], evento[2], evento[3] if len(evento) > 3 else ""
@@ -946,6 +1078,9 @@ def seleccionar_caso_padre(
 
     def notificar_estado(indice: int, exito: bool, estado: str) -> None:
         controlador.notificar_estado(indice, exito, estado)
+
+    def notificar_progreso(accion: str) -> None:
+        controlador.notificar_progreso(accion)
 
     area_principal = tk.Frame(ventana, bg=COLORS["app_bg"])
     area_principal.grid(row=0, column=1, sticky="nsew")
@@ -1115,7 +1250,7 @@ def seleccionar_caso_padre(
         highlightbackground=COLORS["line"],
     )
     tarjeta_detalles.grid(row=1, column=0, sticky="nsew", pady=(0, 14))
-    tarjeta_detalles.grid_rowconfigure(2, weight=1)
+    tarjeta_detalles.grid_rowconfigure(3, weight=1)
     tarjeta_detalles.grid_columnconfigure(0, weight=1)
 
     encabezado_detalles = tk.Frame(tarjeta_detalles, bg=COLORS["surface"])
@@ -1158,7 +1293,7 @@ def seleccionar_caso_padre(
     filtro_estado_combo = ttk.Combobox(
         encabezado_detalles,
         textvariable=filtro_estado,
-        values=("Todos", "Procesando", "Completados", "Fallidos", "Cancelados"),
+        values=("Todos", "Procesando", "Completados", "Fallidos", "Cancelados", "Pendientes"),
         state="readonly",
         width=13,
     )
@@ -1169,8 +1304,30 @@ def seleccionar_caso_padre(
     filtro_ci.trace_add("write", aplicar_filtro)
     filtro_estado.trace_add("write", aplicar_filtro)
 
+    panel_progreso = tk.Frame(tarjeta_detalles, bg=COLORS["surface_alt"])
+    panel_progreso.grid(row=1, column=0, sticky="ew", padx=20, pady=(0, 8))
+    etiqueta_progreso = tk.Label(
+        panel_progreso,
+        text="",
+        bg=COLORS["surface_alt"],
+        fg=COLORS["ink"],
+        font=(FONT, 9, "bold"),
+        anchor="w",
+    )
+    etiqueta_progreso.pack(fill="x", padx=12, pady=(8, 2))
+    etiqueta_ultima_accion = tk.Label(
+        panel_progreso,
+        text="",
+        bg=COLORS["surface_alt"],
+        fg=COLORS["muted"],
+        font=(FONT, 9),
+        anchor="w",
+    )
+    etiqueta_ultima_accion.pack(fill="x", padx=12, pady=(0, 8))
+    actualizar_panel_progreso()
+
     cabecera_tabla = tk.Frame(tarjeta_detalles, bg=COLORS["surface_alt"], height=34)
-    cabecera_tabla.grid(row=1, column=0, sticky="ew", padx=20)
+    cabecera_tabla.grid(row=2, column=0, sticky="ew", padx=20)
     cabecera_tabla.grid_propagate(False)
     cabecera_tabla.grid_columnconfigure(0, minsize=30)
     cabecera_tabla.grid_columnconfigure(1, minsize=40)
@@ -1189,7 +1346,7 @@ def seleccionar_caso_padre(
     ).grid(row=0, column=3, sticky="ew", pady=(6, 0))
 
     lista_contenedor = tk.Frame(tarjeta_detalles, bg=COLORS["surface"])
-    lista_contenedor.grid(row=2, column=0, sticky="nsew", padx=20)
+    lista_contenedor.grid(row=3, column=0, sticky="nsew", padx=20)
     lista_contenedor.grid_rowconfigure(0, weight=1)
     lista_contenedor.grid_columnconfigure(0, weight=1)
 
@@ -1218,7 +1375,7 @@ def seleccionar_caso_padre(
     canvas.bind_all("<Button-5>", activar_scroll, add="+")
 
     barra_agregar = tk.Frame(tarjeta_detalles, bg=COLORS["surface"])
-    barra_agregar.grid(row=3, column=0, sticky="ew", padx=20, pady=(10, 17))
+    barra_agregar.grid(row=4, column=0, sticky="ew", padx=20, pady=(10, 17))
     boton_agregar = ttk.Button(
         barra_agregar,
         text="＋  Agregar registro",

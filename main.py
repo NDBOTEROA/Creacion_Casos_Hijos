@@ -1,8 +1,8 @@
+import os
 import shutil
 import tempfile
 import threading
 import traceback
-import logging
 from datetime import datetime
 from pathlib import Path
 from typing import Callable
@@ -18,6 +18,8 @@ from selenium.webdriver.common.action_chains import ActionChains
 
 from ui import seleccionar_caso_padre
 from windows_credentials import solicitar_y_validar_credenciales
+from registro_ejecucion import iniciar_registro_ejecucion
+from validaciones import validar_lote
 from browser import (
     cancelar_confirmaciones,
     abrir_modulo,
@@ -37,14 +39,13 @@ URL_LOGIN = "https://aranda.spapps.eafit.edu.co/ASDK/Login.aspx"
 RUTA_DRIVER = Path(__file__).resolve().parent / "chromedriver.exe"
 LOG_DIR = Path(__file__).resolve().parent / "logs"
 CAPTURE_DIR = LOG_DIR / "captures"
-LOG_DIR.mkdir(exist_ok=True)
-CAPTURE_DIR.mkdir(exist_ok=True)
-logging.basicConfig(
-    filename=LOG_DIR / "automatizacion.log",
-    level=logging.INFO,
-    format="%(asctime)s %(levelname)s %(message)s",
-    encoding="utf-8",
-)
+CAPTURE_DIR.mkdir(parents=True, exist_ok=True)
+MODO_DIAGNOSTICO = os.getenv("ARANDA_MODO_DIAGNOSTICO", "").strip().lower() in {
+    "1",
+    "true",
+    "si",
+    "sí",
+}
 
 
 def crear_driver() -> tuple[webdriver.Chrome, str]:
@@ -56,7 +57,11 @@ def crear_driver() -> tuple[webdriver.Chrome, str]:
     opciones.add_argument("--disable-extensions")
     opciones.add_argument("--disable-default-apps")
     service = Service(executable_path=str(RUTA_DRIVER))
-    driver = webdriver.Chrome(service=service, options=opciones)
+    try:
+        driver = webdriver.Chrome(service=service, options=opciones)
+    except Exception:
+        shutil.rmtree(perfil_temporal, ignore_errors=True)
+        raise
     return driver, perfil_temporal
 
 
@@ -68,6 +73,8 @@ def automatizar_caso_hijo(
     cancel_event: threading.Event,
     on_finalizar: Callable[..., None] | None = None,
     on_estado: Callable[[int, bool, str], None] | None = None,
+    on_progreso: Callable[[str], None] | None = None,
+    indices_origen: list[int] | None = None,
 ) -> None:
     print(
         f"Selección confirmada: tipo={tipo_caso}, caso padre={caso_id_buscado}, "
@@ -75,10 +82,46 @@ def automatizar_caso_hijo(
     )
     # Credenciales ya verificadas contra el dominio; solo viven en memoria.
     usuario, password = credenciales
+    registro = iniciar_registro_ejecucion()
+    logger = registro.logger
+    driver: webdriver.Chrome | None = None
+    perfil_temporal: str | None = None
+    estados = ["pendiente"] * len(detalles)
+    if indices_origen is None or len(indices_origen) != len(detalles):
+        indices_origen = list(range(len(detalles)))
+    resumen: dict[str, object] = {
+        "total": len(detalles),
+        "completados": 0,
+        "fallidos": 0,
+        "cancelados": 0,
+        "pendientes": len(detalles),
+    }
+    ventana_lista: str | None = None
 
-    driver, perfil_temporal = crear_driver()
+    def actualizar_resumen() -> None:
+        resumen["completados"] = estados.count("completado")
+        resumen["fallidos"] = estados.count("fallido")
+        resumen["cancelados"] = estados.count("cancelado")
+        resumen["pendientes"] = estados.count("pendiente")
+
+    def notificar_estado(indice: int, estado: str) -> None:
+        estados[indice] = estado
+        actualizar_resumen()
+        if on_estado:
+            on_estado(indices_origen[indice], estado == "completado", estado)
+
+    def informar_progreso(accion: str) -> None:
+        if on_progreso:
+            on_progreso(accion)
 
     try:
+        errores = validar_lote(tipo_caso, caso_id_buscado, detalles)
+        if errores:
+            resumen["error"] = "Lote inválido: " + " ".join(errores)
+            logger.error("Lote rechazado antes de abrir Chrome: %s", " ".join(errores))
+            return
+
+        driver, perfil_temporal = crear_driver()
         comprobar_cancelacion(cancel_event)
         driver.get(URL_LOGIN)
         wait = WebDriverWait(driver, 20)
@@ -100,19 +143,16 @@ def automatizar_caso_hijo(
 
         print(f"Navegando a {tipo_caso.lower()}...")
         abrir_modulo(driver, tipo_caso, cancel_event)
+        ventana_lista = driver.current_window_handle
 
         todos_exitosos = True
-        resumen = {
-            "total": len(detalles),
-            "completados": 0,
-            "fallidos": 0,
-            "cancelados": 0,
-        }
         for indice, (ci, asunto) in enumerate(detalles):
-            comprobar_cancelacion(cancel_event)
-            if on_estado:
-                on_estado(indice, False, "procesando")
             try:
+                comprobar_cancelacion(cancel_event)
+                notificar_estado(indice, "procesando")
+                informar_progreso(
+                    f"Guardando caso hijo {indice + 1} de {len(detalles)}"
+                )
                 print(f"Procesando caso hijo {indice + 1}/{len(detalles)}: CI={ci}")
                 ventana_lista = abrir_formulario_caso_hijo(
                     driver,
@@ -124,78 +164,139 @@ def automatizar_caso_hijo(
                 completar_formulario_caso_hijo(driver, wait, ci, asunto, cancel_event)
                 guardar_y_salir_caso_hijo(driver, wait, ventana_lista, cancel_event)
                 comprobar_cancelacion(cancel_event)
-                resumen["completados"] += 1
-                if on_estado:
-                    on_estado(indice, True, "completado")
+                notificar_estado(indice, "completado")
             except AutomatizacionCancelada:
-                logging.info("Automatización cancelada durante la fila %s.", indice + 1)
+                logger.info("Automatización cancelada durante la fila %s.", indice + 1)
                 todos_exitosos = False
-                resumen["cancelados"] = len(detalles) - resumen["completados"]
-                if on_estado:
-                    on_estado(indice, False, "cancelado")
+                resumen["cancelada_por_usuario"] = True
+                notificar_estado(indice, "cancelado")
                 break
             except (TimeoutException, WebDriverException, RuntimeError) as error:
                 todos_exitosos = False
-                resumen["fallidos"] += 1
                 print(f"Falló el caso hijo {indice + 1}.")
                 traceback.print_exc()
-                logging.exception("Falló la fila %s (CI=%s).", indice + 1, ci)
+                logger.exception("Falló la fila %s.", indice + 1)
                 captura = CAPTURE_DIR / (
                     f"fila_{indice + 1}_{datetime.now():%Y%m%d_%H%M%S}.png"
                 )
                 try:
                     driver.save_screenshot(str(captura))
-                    logging.info("Captura de fallo guardada en %s.", captura)
+                    logger.info("Captura de fallo guardada en %s.", captura)
                 except WebDriverException:
-                    logging.exception("No se pudo guardar captura de la fila %s.", indice + 1)
-                if on_estado:
-                    on_estado(indice, False, "fallido")
+                    logger.exception("No se pudo guardar captura de la fila %s.", indice + 1)
+                notificar_estado(indice, "fallido")
+                informar_progreso("Intentando recuperar la sesión de Aranda")
                 try:
                     comprobar_cancelacion(cancel_event)
-                    volver_a_ventana_lista(driver)
+                    volver_a_ventana_lista(driver, ventana_lista)
                     abrir_modulo(driver, tipo_caso, cancel_event)
-                except (TimeoutException, WebDriverException):
-                    print("No se pudo recuperar la vista del caso padre.")
+                    wait.until(
+                        EC.presence_of_element_located(
+                            (By.XPATH, xpath_fila_caso(caso_id_buscado))
+                        )
+                    )
+                    if not driver.window_handles:
+                        raise WebDriverException(
+                            "No quedan ventanas activas de Aranda para continuar."
+                        )
+                    ventana_lista = driver.current_window_handle
+                    logger.info("Sesión recuperada; se continuará con la siguiente fila.")
+                except AutomatizacionCancelada:
+                    break
+                except (TimeoutException, WebDriverException, RuntimeError):
+                    todos_exitosos = False
+                    resumen["error"] = (
+                        "No se pudo recuperar la sesión de Aranda ni confirmar "
+                        "el caso padre en el listado."
+                    )
+                    logger.exception(
+                        "No se pudo recuperar la sesión o confirmar el caso padre."
+                    )
+                    print(
+                        "No se pudo recuperar la sesión o confirmar el caso padre; "
+                        "se detiene el lote."
+                    )
+                    break
 
-        logging.info(
-            "Resumen: %s de %s completados, %s fallidos, %s cancelados.",
-            resumen["completados"],
-            resumen["total"],
-            resumen["fallidos"],
-            resumen["cancelados"],
+        actualizar_resumen()
+        todos_exitosos = (
+            resumen["completados"] == resumen["total"]
+            and resumen["fallidos"] == 0
+            and resumen["cancelados"] == 0
+            and resumen["pendientes"] == 0
+            and "error" not in resumen
         )
-        if on_finalizar:
-            on_finalizar(todos_exitosos, resumen)
         if todos_exitosos:
-            # Todo salió bien: el navegador se cierra solo en el finally.
             print("Todos los registros se crearon. Cerrando el navegador...")
-        else:
-            # Quedó algo por revisar: la ventana sigue abierta hasta que se
-            # confirme en la terminal, igual que antes.
-            input("Presiona Enter en la terminal para cerrar el navegador...")
 
     except AutomatizacionCancelada:
-        logging.info("Automatización cancelada por el usuario.")
-        if on_finalizar:
-            on_finalizar(False)
+        logger.info("Automatización cancelada por el usuario.")
+        resumen["cancelada_por_usuario"] = True
     except TimeoutException:
         print("Ocurrió un error de tiempo de espera al localizar algún elemento.")
         traceback.print_exc()
-        if on_finalizar:
-            on_finalizar(False)
-        input("El navegador permanecerá abierto para revisar el error. Presiona Enter para cerrarlo...")
-    except WebDriverException:
+        logger.exception("Se agotó el tiempo de espera durante la automatización.")
+        resumen["error"] = "Se agotó el tiempo de espera durante la automatización."
+    except WebDriverException as error:
         print("Selenium no pudo continuar la navegación.")
-        print(f"URL actual: {driver.current_url}")
-        print(f"Ventanas abiertas: {len(driver.window_handles)}")
+        if driver is not None:
+            try:
+                print(f"URL actual: {driver.current_url}")
+                print(f"Ventanas abiertas: {len(driver.window_handles)}")
+            except WebDriverException:
+                pass
         traceback.print_exc()
-        if on_finalizar:
-            on_finalizar(False)
-        input("El navegador permanecerá abierto para revisar el error. Presiona Enter para cerrarlo...")
+        logger.exception("Selenium no pudo continuar la navegación.")
+        resumen["error"] = str(error)
+    except Exception as error:
+        traceback.print_exc()
+        logger.exception("Error inesperado durante la automatización.")
+        resumen["error"] = str(error)
     finally:
-        driver.quit()
-        shutil.rmtree(perfil_temporal, ignore_errors=True)
-        print("Perfil temporal de Chrome eliminado.")
+        try:
+            for indice, estado in enumerate(estados):
+                if estado == "procesando":
+                    notificar_estado(indice, "pendiente")
+            actualizar_resumen()
+            todos_exitosos = (
+                resumen["completados"] == resumen["total"]
+                and resumen["fallidos"] == 0
+                and resumen["cancelados"] == 0
+                and resumen["pendientes"] == 0
+                and "error" not in resumen
+            )
+            logger.info(
+                "Resumen: total=%s, completados=%s, fallidos=%s, "
+                "cancelados=%s, pendientes=%s.",
+                resumen["total"],
+                resumen["completados"],
+                resumen["fallidos"],
+                resumen["cancelados"],
+                resumen["pendientes"],
+            )
+            try:
+                registro.guardar_resumen(resumen, caso_id_buscado, tipo_caso)
+            except OSError:
+                logger.exception("No se pudo guardar el resumen de ejecución.")
+            if on_finalizar:
+                on_finalizar(todos_exitosos, resumen)
+            if MODO_DIAGNOSTICO and not todos_exitosos and driver is not None:
+                try:
+                    input("Modo diagnóstico: presiona Enter para cerrar Chrome...")
+                except EOFError:
+                    pass
+        finally:
+            try:
+                if driver is not None:
+                    try:
+                        driver.quit()
+                    except WebDriverException:
+                        logger.exception("El navegador ya no estaba disponible al cerrar.")
+            finally:
+                if perfil_temporal:
+                    shutil.rmtree(perfil_temporal, ignore_errors=True)
+                print("Perfil temporal de Chrome eliminado.")
+                registro.cerrar()
 
 
 def iniciar_automatizacion(
@@ -206,6 +307,8 @@ def iniciar_automatizacion(
     cancel_event: threading.Event,
     on_finalizar: Callable[..., None] | None = None,
     on_estado: Callable[[int, bool, str], None] | None = None,
+    on_progreso: Callable[[str], None] | None = None,
+    indices_origen: list[int] | None = None,
 ) -> None:
     hilo = threading.Thread(
         target=automatizar_caso_hijo,
@@ -217,6 +320,8 @@ def iniciar_automatizacion(
             cancel_event,
             on_finalizar,
             on_estado,
+            on_progreso,
+            indices_origen,
         ),
         name="automatizacion-caso-hijo",
         daemon=False,
@@ -237,7 +342,16 @@ def main():
     credenciales = [resultado]
     del resultado
 
-    def _on_continuar(tipo, caso, detalles, cancel_event, on_fin, on_estado):
+    def _on_continuar(
+        tipo,
+        caso,
+        detalles,
+        cancel_event,
+        on_fin,
+        on_estado,
+        on_progreso,
+        indices_origen=None,
+    ):
         iniciar_automatizacion(
             tipo,
             caso,
@@ -246,6 +360,8 @@ def main():
             cancel_event,
             on_fin,
             on_estado,
+            on_progreso,
+            indices_origen,
         )
 
     try:

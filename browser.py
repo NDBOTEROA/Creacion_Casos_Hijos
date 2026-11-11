@@ -451,21 +451,37 @@ def volver_a_ventana_lista(
     """Devuelve el foco de Selenium a la ventana del listado de casos.
 
     Tras salir de un caso hijo, su pestaña se cierra y el foco queda apuntando a
-    una ventana inexistente. Esta función vuelve a la ventana del listado (o a
-    cualquier ventana que siga abierta) para poder continuar con el siguiente caso.
+    una ventana inexistente. Si se indicó el handle del listado, no sustituye una
+    ventana perdida por otra pestaña que pueda no ser el listado.
     """
     handles = driver.window_handles
+    if not handles:
+        raise WebDriverException(
+            "No quedan ventanas activas de Aranda para continuar."
+        )
     if ventana_lista and ventana_lista in handles:
         objetivo = ventana_lista
+    elif ventana_lista:
+        raise WebDriverException(
+            "No queda activa la ventana del listado de Aranda para continuar."
+        )
     elif handles:
         objetivo = handles[0]
-    else:
-        return
     try:
         driver.switch_to.window(objetivo)
     except NoSuchWindowException:
         handles = driver.window_handles
-        if handles:
+        if not handles:
+            raise WebDriverException(
+                "No quedan ventanas activas de Aranda para continuar."
+            )
+        if ventana_lista:
+            if ventana_lista not in handles:
+                raise WebDriverException(
+                    "No queda activa la ventana del listado de Aranda para continuar."
+                )
+            driver.switch_to.window(ventana_lista)
+        else:
             driver.switch_to.window(handles[0])
 
 
