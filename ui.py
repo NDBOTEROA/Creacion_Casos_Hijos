@@ -123,7 +123,7 @@ class FilaCaso(TypedDict):
 
 def seleccionar_caso_padre(
     on_continuar: Callable[..., None] | None = None,
-) -> tuple[str, str, list[tuple[str, str]]]:
+) -> tuple[str, str, list[tuple[str, str]]] | None:
     """Muestra la UI y devuelve los datos; opcionalmente inicia el flujo sin cerrarla."""
     resultado = {
         "tipo": "",
@@ -132,7 +132,7 @@ def seleccionar_caso_padre(
     }
 
     ventana = tk.Tk()
-    ventana.title("Crear caso hijo | Aranda")
+    ventana.title("AutoCase")
     try:
         ventana.iconbitmap(default=str(ruta_recurso("images", "icon.ico")))
     except tk.TclError:
@@ -1309,7 +1309,7 @@ def seleccionar_caso_padre(
     filtro_estado.trace_add("write", aplicar_filtro)
 
     panel_progreso = tk.Frame(tarjeta_detalles, bg=COLORS["surface_alt"])
-    panel_progreso.grid(row=1, column=0, sticky="ew", padx=20, pady=(0, 8))
+    panel_progreso.grid(row=4, column=0, sticky="ew", padx=20, pady=(0, 8))
     etiqueta_progreso = tk.Label(
         panel_progreso,
         text="",
@@ -1379,7 +1379,7 @@ def seleccionar_caso_padre(
     canvas.bind_all("<Button-5>", activar_scroll, add="+")
 
     barra_agregar = tk.Frame(tarjeta_detalles, bg=COLORS["surface"])
-    barra_agregar.grid(row=4, column=0, sticky="ew", padx=20, pady=(10, 17))
+    barra_agregar.grid(row=5, column=0, sticky="ew", padx=20, pady=(0, 17))
     boton_agregar = ttk.Button(
         barra_agregar,
         text="＋  Agregar registro",
@@ -1427,7 +1427,7 @@ def seleccionar_caso_padre(
     ventana.mainloop()
 
     if not resultado["tipo"] or not resultado["caso"] or not resultado["detalles"]:
-        raise RuntimeError("La selección del caso padre fue cancelada.")
+        return None
     return resultado["tipo"], resultado["caso"], resultado["detalles"]
 
 

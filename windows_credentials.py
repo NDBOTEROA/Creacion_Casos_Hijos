@@ -127,7 +127,7 @@ _MB_ICONERROR = 0x00000010
 _MB_ICONWARNING = 0x00000030
 _MB_SETFOREGROUND = 0x00010000
 
-_TITULO = "Automatización de casos hijos"
+_TITULO = "AutoCase"
 
 # Códigos de error de Windows relevantes para el diagnóstico.
 _ERROR_DOWNGRADE_DETECTED = 1265
@@ -373,8 +373,7 @@ def solicitar_credenciales(
     info.hwndParent = None
     info.pszCaptionText = _TITULO
     info.pszMessageText = (
-        f"Escribe tu usuario y contraseña del dominio {dominio} "
-        "para crear los casos hijos en Aranda."
+        f"Escribe tu usuario y contraseña del dominio {dominio}."
     )
     info.hbmBanner = None
 

@@ -382,7 +382,7 @@ def main():
 def autoprueba() -> int:
     """Comprueba que el programa (o el .exe) encuentra todos sus recursos.
 
-    Se invoca con `CreacionCasosHijos.exe --autoprueba`; no abre Aranda ni pide
+    Se invoca con `AutoCase.exe --autoprueba`; no abre Aranda ni pide
     credenciales. Deja el resultado en `logs/autoprueba.log` y devuelve 0 si
     todo está correcto.
     """
@@ -494,7 +494,7 @@ def _ejecutar() -> None:
                 None,
                 "La aplicación no pudo continuar."
                 f"\n\n{detalle.strip().splitlines()[-1]}{ubicacion}",
-                "Automatización de casos hijos",
+                "AutoCase",
                 0x10 | 0x10000,
             )
         except Exception:

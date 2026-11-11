@@ -22,9 +22,9 @@ VSVersionInfo(
                             "Automatización de creación de casos hijos en Aranda",
                         ),
                         StringStruct("FileVersion", "1.0.0"),
-                        StringStruct("InternalName", "CreacionCasosHijos"),
-                        StringStruct("OriginalFilename", "CreacionCasosHijos.exe"),
-                        StringStruct("ProductName", "Creación de casos hijos"),
+                        StringStruct("InternalName", "AutoCase"),
+                        StringStruct("OriginalFilename", "AutoCase.exe"),
+                        StringStruct("ProductName", "AutoCase"),
                         StringStruct("ProductVersion", "1.0.0"),
                     ],
                 )

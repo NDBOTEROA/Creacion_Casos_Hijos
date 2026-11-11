@@ -16,7 +16,7 @@ import os
 import sys
 from pathlib import Path
 
-NOMBRE_APP = "CreacionCasosHijos"
+NOMBRE_APP = "AutoCase"
 
 _directorio_datos: Path | None = None
 
