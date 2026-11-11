@@ -9,6 +9,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from recursos import ruta_datos
+
 
 @dataclass
 class RegistroEjecucion:
@@ -47,7 +49,7 @@ class RegistroEjecucion:
 
 def iniciar_registro_ejecucion() -> RegistroEjecucion:
     """Crea un logger y un archivo JSON únicos para el lote actual."""
-    directorio = Path(__file__).resolve().parent / "logs" / "ejecuciones"
+    directorio = ruta_datos("logs", "ejecuciones")
     directorio.mkdir(parents=True, exist_ok=True)
     marca_tiempo = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     prefijo = directorio / f"ejecucion_{marca_tiempo}"

@@ -4,10 +4,10 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from typing import Callable, TypedDict
 import ctypes
-from pathlib import Path
 from PIL import Image, ImageSequence, ImageTk
 
 from excel_io import ErrorPlantilla, crear_plantilla, leer_casos_desde_excel
+from recursos import ruta_recurso
 from validaciones import (
     describir_duplicados,
     normalizar_identificador_caso,
@@ -55,7 +55,7 @@ def _cargar_logo(tamaño: int) -> ImageTk.PhotoImage:
     if imagen_guardada is not None:
         return imagen_guardada
 
-    ruta_logo = Path(__file__).resolve().parent / "images" / "logo.jpg"
+    ruta_logo = ruta_recurso("images", "logo.jpg")
     imagen = Image.open(ruta_logo).convert("RGB")
     imagen.thumbnail((tamaño, tamaño), Image.Resampling.LANCZOS)
     logo = ImageTk.PhotoImage(imagen)
@@ -69,7 +69,7 @@ def _cargar_icono(nombre: str, tamaño: int) -> ImageTk.PhotoImage:
     if imagen_guardada is not None:
         return imagen_guardada
 
-    ruta = Path(__file__).resolve().parent / "images" / nombre
+    ruta = ruta_recurso("images", nombre)
     imagen = Image.open(ruta).convert("RGBA")
     imagen.thumbnail((tamaño, tamaño), Image.Resampling.LANCZOS)
     icono = ImageTk.PhotoImage(imagen)
@@ -79,7 +79,7 @@ def _cargar_icono(nombre: str, tamaño: int) -> ImageTk.PhotoImage:
 
 def _cargar_animacion(nombre: str, tamaño: int, fondo: str) -> tuple[list[ImageTk.PhotoImage], int]:
     """Devuelve los cuadros del GIF ya aplanados sobre `fondo` y su duración."""
-    ruta = Path(__file__).resolve().parent / "images" / nombre
+    ruta = ruta_recurso("images", nombre)
     cuadros: list[ImageTk.PhotoImage] = []
     with Image.open(ruta) as animacion:
         duracion = int(animacion.info.get("duration", 80) or 80)
@@ -133,6 +133,10 @@ def seleccionar_caso_padre(
 
     ventana = tk.Tk()
     ventana.title("Crear caso hijo | Aranda")
+    try:
+        ventana.iconbitmap(default=str(ruta_recurso("images", "icon.ico")))
+    except tk.TclError:
+        pass
     ventana.configure(bg=COLORS["app_bg"])
     # Ventana centrada y redimensionable, adaptada si la pantalla es más pequeña.
     ventana.resizable(True, True)
@@ -1499,7 +1503,7 @@ def _crear_opcion_tipo(
     )
     opcion.pack(side="left", padx=(0, 8))
     opcion.pack_propagate(False)
-    ruta_imagen = Path(__file__).resolve().parent / "images" / nombre_imagen
+    ruta_imagen = ruta_recurso("images", nombre_imagen)
     clave_imagen = str(ruta_imagen)
     imagen = _ICON_IMAGES.get(clave_imagen)
     if imagen is None:

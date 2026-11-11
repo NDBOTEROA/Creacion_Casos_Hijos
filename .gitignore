@@ -11,3 +11,7 @@ logs/
 logs/*.log
 logs/captures/*
 !logs/.gitkeep
+
+# Artefactos de PyInstaller (el .exe se publica en los releases de GitHub).
+build/
+dist/

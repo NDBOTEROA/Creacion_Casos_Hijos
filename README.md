@@ -4,6 +4,10 @@ Aplicación de escritorio para crear casos hijos de forma secuencial en Aranda.
 La interfaz (Tkinter) recibe el caso padre y la lista de registros; el navegador
 hace el resto y se cierra automáticamente al finalizar cada lote.
 
+**Versión 1.0.0** — descarga `CreacionCasosHijos.exe` desde
+[Releases](https://github.com/NDBOTEROA/Creacion_Casos_Hijos/releases/latest).
+Es un único archivo: no requiere instalar Python ni copiar el `chromedriver`.
+
 ---
 
 ## 1. Requisitos previos
@@ -13,7 +17,7 @@ Instala esto **antes** de ejecutar el programa:
 | Requisito | Versión | Cómo obtenerlo |
 |---|---|---|
 | Google Chrome | **157 o superior** | https://www.google.com/chrome/ |
-| Python | 3.11 o superior | https://www.python.org/downloads/windows/ (marca *Add python.exe to PATH*) |
+| Python *(solo para ejecutar desde el código fuente)* | 3.11 o superior | https://www.python.org/downloads/windows/ (marca *Add python.exe to PATH*) |
 
 Además necesitas:
 
@@ -37,11 +41,32 @@ py --version
 `chromedriver.exe` debe tener la **misma versión mayor** que Chrome. Si Chrome
 pasa a 158 y el programa deja de abrir el navegador, descarga el driver nuevo de
 https://googlechromelabs.github.io/chrome-for-testing/ y reemplaza el
-`chromedriver.exe` de esta carpeta.
+`chromedriver.exe` de esta carpeta. En el ejecutable el driver va incluido: hay
+que publicar una versión nueva con el driver actualizado.
 
 ---
 
-## 2. Instalación
+## 2. Uso del ejecutable (recomendado)
+
+1. Descarga `CreacionCasosHijos.exe` del release más reciente.
+2. Guárdalo en una carpeta donde tengas permisos de escritura (por ejemplo
+   `Documentos\CasosHijos`); allí se crearán `logs\` y las capturas. Si la
+   carpeta es de solo lectura, los registros van a
+   `%LOCALAPPDATA%\CreacionCasosHijos`.
+3. Haz doble clic. La primera vez Windows SmartScreen puede advertir que el
+   archivo no está firmado: **Más información → Ejecutar de todas formas**.
+4. Para comprobar la instalación sin abrir Aranda:
+
+```powershell
+.\CreacionCasosHijos.exe --autoprueba
+```
+
+Escribe `logs\autoprueba.log` con el estado de las imágenes, el chromedriver,
+la interfaz y la escritura de registros; termina con `RESULTADO: OK`.
+
+---
+
+## 3. Instalación desde el código fuente
 
 Desde PowerShell, dentro de la carpeta del proyecto:
 
@@ -63,7 +88,7 @@ Eso instala las tres dependencias del programa:
 
 ---
 
-## 3. Ejecución
+## 4. Ejecución desde el código fuente
 
 ```powershell
 .\.venv\Scripts\Activate.ps1   # si no está activado
@@ -72,7 +97,7 @@ python main.py
 
 ---
 
-## 4. Inicio de sesión institucional
+## 5. Inicio de sesión institucional
 
 La aplicación **no usa `Credenciales.env` ni variables de entorno**. Al abrirla
 aparece el **diálogo de credenciales nativo de Windows**
@@ -95,7 +120,7 @@ podrá contactar el dominio y se mostrará un mensaje indicándolo.
 
 ---
 
-## 5. Cómo se usa
+## 6. Cómo se usa
 
 1. Elige el tipo de caso y escribe el identificador del **caso padre**.
 2. Agrega los registros a mano, o usa **Plantilla** para bajar el Excel de
@@ -137,7 +162,7 @@ Al terminar:
 
 ---
 
-## 6. Logs y capturas
+## 7. Logs y capturas
 
 - Log y resumen JSON por ejecución: `logs/ejecuciones/ejecucion_<fecha>.log` y
   `logs/ejecuciones/ejecucion_<fecha>.json`.
@@ -147,3 +172,32 @@ Al terminar:
   valores de CI/asunto.
 - El modo normal no requiere una terminal para finalizar. Para depuración local,
   `ARANDA_MODO_DIAGNOSTICO=1` permite revisar Chrome antes de cerrarlo tras un error.
+- En el ejecutable (sin consola) todo lo que iría a la terminal queda en
+  `logs/consola.log`, y un fallo al arrancar se muestra en un aviso y se guarda
+  en `logs/error_inicio.log`.
+- La carpeta base de `logs/` es la del ejecutable (o la del proyecto al correr
+  desde el código) y, si no permite escritura, `%LOCALAPPDATA%\CreacionCasosHijos`.
+
+---
+
+## 8. Generar el ejecutable
+
+```powershell
+python -m pip install pyinstaller
+python -m PyInstaller --noconfirm --clean main.spec
+```
+
+El resultado es `dist\CreacionCasosHijos.exe`, un archivo único que incluye
+Python, las dependencias, las imágenes de `images/` y `chromedriver.exe`.
+`main.spec` define el ícono (`images/icon.ico`) y `version_info.txt` la versión
+que Windows muestra en las propiedades del archivo.
+
+Antes de publicar una versión nueva:
+
+```powershell
+python -m unittest discover -s tests
+.\dist\CreacionCasosHijos.exe --autoprueba
+```
+
+Luego se etiqueta el commit (`git tag -a v1.0.0`) y se adjunta el `.exe` al
+release correspondiente en GitHub.

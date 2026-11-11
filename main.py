@@ -1,10 +1,10 @@
 import os
 import shutil
+import sys
 import tempfile
 import threading
 import traceback
 from datetime import datetime
-from pathlib import Path
 from typing import Callable
 
 from selenium import webdriver
@@ -16,6 +16,7 @@ from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.common.action_chains import ActionChains
 
+from recursos import configurar_salida_consola, ruta_datos, ruta_recurso
 from ui import seleccionar_caso_padre
 from windows_credentials import solicitar_y_validar_credenciales
 from registro_ejecucion import iniciar_registro_ejecucion
@@ -36,10 +37,14 @@ from browser import (
 )
 
 URL_LOGIN = "https://aranda.spapps.eafit.edu.co/ASDK/Login.aspx"
-RUTA_DRIVER = Path(__file__).resolve().parent / "chromedriver.exe"
-LOG_DIR = Path(__file__).resolve().parent / "logs"
+RUTA_DRIVER = ruta_recurso("chromedriver.exe")
+LOG_DIR = ruta_datos("logs")
 CAPTURE_DIR = LOG_DIR / "captures"
-CAPTURE_DIR.mkdir(parents=True, exist_ok=True)
+try:
+    CAPTURE_DIR.mkdir(parents=True, exist_ok=True)
+except OSError:
+    # Sin permisos de escritura la aplicación sigue funcionando sin capturas.
+    pass
 MODO_DIAGNOSTICO = os.getenv("ARANDA_MODO_DIAGNOSTICO", "").strip().lower() in {
     "1",
     "true",
@@ -283,7 +288,8 @@ def automatizar_caso_hijo(
             if MODO_DIAGNOSTICO and not todos_exitosos and driver is not None:
                 try:
                     input("Modo diagnóstico: presiona Enter para cerrar Chrome...")
-                except EOFError:
+                except (EOFError, OSError, RuntimeError):
+                    # Sin consola (ejecutable empaquetado) no hay dónde esperar.
                     pass
         finally:
             try:
@@ -330,6 +336,9 @@ def iniciar_automatizacion(
 
 
 def main():
+    # En el .exe sin consola no existe stdout: se redirige antes de nada para
+    # que ningún `print` ni traza se pierda (ni rompa la ejecución).
+    configurar_salida_consola()
     # La autenticación ocurre antes de abrir la UI: si falla o se cancela,
     # el programa termina sin exponer la interfaz ni crear el navegador.
     resultado = solicitar_y_validar_credenciales()
@@ -370,5 +379,128 @@ def main():
         credenciales.clear()
 
 
+def autoprueba() -> int:
+    """Comprueba que el programa (o el .exe) encuentra todos sus recursos.
+
+    Se invoca con `CreacionCasosHijos.exe --autoprueba`; no abre Aranda ni pide
+    credenciales. Deja el resultado en `logs/autoprueba.log` y devuelve 0 si
+    todo está correcto.
+    """
+    import subprocess
+    import tkinter as tk
+
+    from PIL import Image
+
+    from recursos import directorio_datos, esta_empaquetado
+
+    lineas: list[str] = [
+        f"Autoprueba {datetime.now():%Y-%m-%d %H:%M:%S}",
+        f"Empaquetado: {esta_empaquetado()}",
+        f"Carpeta de datos: {directorio_datos()}",
+    ]
+    fallos = 0
+
+    def comprobar(nombre: str, accion: Callable[[], str]) -> None:
+        nonlocal fallos
+        try:
+            lineas.append(f"[OK] {nombre}: {accion()}")
+        except Exception as error:
+            fallos += 1
+            lineas.append(f"[FALLA] {nombre}: {error!r}")
+
+    for imagen in (
+        "logo.jpg",
+        "cargar.png",
+        "xlsx.png",
+        "requerimiento.png",
+        "incidente.png",
+        "cargando.gif",
+        "icon.ico",
+    ):
+        comprobar(
+            f"imagen {imagen}",
+            lambda imagen=imagen: str(Image.open(ruta_recurso("images", imagen)).size),
+        )
+
+    comprobar(
+        "chromedriver",
+        lambda: subprocess.run(
+            [str(RUTA_DRIVER), "--version"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        ).stdout.strip()
+        or "sin salida",
+    )
+
+    def probar_interfaz() -> str:
+        ventana = tk.Tk()
+        try:
+            ventana.withdraw()
+            ventana.iconbitmap(default=str(ruta_recurso("images", "icon.ico")))
+            imagen = tk.PhotoImage(file=str(ruta_recurso("images", "requerimiento.png")))
+            return f"Tk {ventana.tk.call('info', 'patchlevel')}, icono {imagen.width()}px"
+        finally:
+            ventana.destroy()
+
+    comprobar("interfaz Tk", probar_interfaz)
+
+    def probar_registro() -> str:
+        registro = iniciar_registro_ejecucion()
+        try:
+            registro.logger.info("Autoprueba del ejecutable.")
+            return str(registro.ruta_log)
+        finally:
+            registro.cerrar()
+
+    comprobar("escritura de logs", probar_registro)
+
+    lineas.append("RESULTADO: " + ("OK" if fallos == 0 else f"{fallos} falla(s)"))
+    informe = "\n".join(lineas)
+    print(informe)
+    try:
+        destino = ruta_datos("logs") / "autoprueba.log"
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        destino.write_text(informe, encoding="utf-8")
+    except OSError:
+        pass
+    return 1 if fallos else 0
+
+
+def _ejecutar() -> None:
+    """Punto de entrada del ejecutable: ningún error queda sin explicación."""
+    try:
+        if "--autoprueba" in sys.argv[1:]:
+            configurar_salida_consola()
+            raise SystemExit(autoprueba())
+        main()
+    except SystemExit:
+        raise
+    except Exception:
+        traceback.print_exc()
+        detalle = traceback.format_exc()
+        try:
+            destino = ruta_datos("logs") / "error_inicio.log"
+            destino.parent.mkdir(parents=True, exist_ok=True)
+            destino.write_text(detalle, encoding="utf-8")
+            ubicacion = f"\n\nDetalle guardado en:\n{destino}"
+        except OSError:
+            ubicacion = ""
+        try:
+            import ctypes
+
+            ctypes.windll.user32.MessageBoxW(
+                None,
+                "La aplicación no pudo continuar."
+                f"\n\n{detalle.strip().splitlines()[-1]}{ubicacion}",
+                "Automatización de casos hijos",
+                0x10 | 0x10000,
+            )
+        except Exception:
+            pass
+        raise SystemExit(1)
+
+
 if __name__ == "__main__":
-    main()
+    _ejecutar()
