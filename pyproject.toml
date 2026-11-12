@@ -3,9 +3,9 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "automatizacion-casos-hijos"
-version = "1.0.0"
-description = "Automatización de creación secuencial de casos hijos en Aranda."
+name = "autocase"
+version = "1.0.1"
+description = "AutoCase — creación de casos hijos en Aranda."
 requires-python = ">=3.11"
 dependencies = [
     "openpyxl>=3.1,<4",

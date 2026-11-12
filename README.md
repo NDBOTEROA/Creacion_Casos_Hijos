@@ -4,7 +4,7 @@ Aplicación de escritorio para crear casos hijos de forma secuencial en Aranda.
 La interfaz (Tkinter) recibe el caso padre y la lista de registros; el navegador
 hace el resto y se cierra automáticamente al finalizar cada lote.
 
-**Versión 1.0.0** — descarga `AutoCase.exe` desde
+**Versión 1.0.1** — descarga `AutoCase.exe` desde
 [Releases](https://github.com/NDBOTEROA/Creacion_Casos_Hijos/releases/latest).
 Es un único archivo: no requiere instalar Python ni copiar el `chromedriver`.
 
@@ -199,5 +199,5 @@ python -m unittest discover -s tests
 .\dist\AutoCase.exe --autoprueba
 ```
 
-Luego se etiqueta el commit (`git tag -a v1.0.0`) y se adjunta el `.exe` al
+Luego se etiqueta el commit (`git tag -a v1.0.1`) y se adjunta el `.exe` al
 release correspondiente en GitHub.

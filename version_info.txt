@@ -1,8 +1,8 @@
 # Información de versión incrustada en el ejecutable (Windows).
 VSVersionInfo(
     ffi=FixedFileInfo(
-        filevers=(1, 0, 0, 0),
-        prodvers=(1, 0, 0, 0),
+        filevers=(1, 0, 1, 0),
+        prodvers=(1, 0, 1, 0),
         mask=0x3F,
         flags=0x0,
         OS=0x40004,
@@ -19,13 +19,13 @@ VSVersionInfo(
                         StringStruct("CompanyName", "Universidad EAFIT"),
                         StringStruct(
                             "FileDescription",
-                            "Automatización de creación de casos hijos en Aranda",
+                            "AutoCase — creación de casos hijos en Aranda",
                         ),
-                        StringStruct("FileVersion", "1.0.0"),
+                        StringStruct("FileVersion", "1.0.1"),
                         StringStruct("InternalName", "AutoCase"),
                         StringStruct("OriginalFilename", "AutoCase.exe"),
                         StringStruct("ProductName", "AutoCase"),
-                        StringStruct("ProductVersion", "1.0.0"),
+                        StringStruct("ProductVersion", "1.0.1"),
                     ],
                 )
             ]
