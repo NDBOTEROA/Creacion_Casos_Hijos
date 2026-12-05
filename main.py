@@ -61,6 +61,8 @@ def crear_driver() -> tuple[webdriver.Chrome, str]:
     opciones.add_argument("--no-first-run")
     opciones.add_argument("--disable-extensions")
     opciones.add_argument("--disable-default-apps")
+    opciones.add_experimental_option("excludeSwitches", ["enable-automation"])
+    opciones.add_experimental_option("useAutomationExtension", True)
     service = Service(executable_path=str(RUTA_DRIVER))
     try:
         driver = webdriver.Chrome(service=service, options=opciones)
