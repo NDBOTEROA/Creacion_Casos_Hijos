@@ -10,7 +10,6 @@ from typing import Callable
 from selenium import webdriver
 from selenium.webdriver.common.by import By
 from selenium.webdriver.chrome.options import Options
-from selenium.webdriver.chrome.service import Service
 from selenium.common.exceptions import TimeoutException, WebDriverException
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
@@ -37,7 +36,6 @@ from browser import (
 )
 
 URL_LOGIN = "https://aranda.spapps.eafit.edu.co/ASDK/Login.aspx"
-RUTA_DRIVER = ruta_recurso("chromedriver.exe")
 LOG_DIR = ruta_datos("logs")
 CAPTURE_DIR = LOG_DIR / "captures"
 try:
@@ -63,9 +61,8 @@ def crear_driver() -> tuple[webdriver.Chrome, str]:
     opciones.add_argument("--disable-default-apps")
     opciones.add_experimental_option("excludeSwitches", ["enable-automation"])
     opciones.add_experimental_option("useAutomationExtension", True)
-    service = Service(executable_path=str(RUTA_DRIVER))
     try:
-        driver = webdriver.Chrome(service=service, options=opciones)
+        driver = webdriver.Chrome(options=opciones)
     except Exception:
         shutil.rmtree(perfil_temporal, ignore_errors=True)
         raise
@@ -424,10 +421,13 @@ def autoprueba() -> int:
             lambda imagen=imagen: str(Image.open(ruta_recurso("images", imagen)).size),
         )
 
+    _ruta_sm = ruta_recurso(
+        "selenium", "webdriver", "common", "windows", "selenium-manager.exe"
+    )
     comprobar(
-        "chromedriver",
+        "selenium-manager",
         lambda: subprocess.run(
-            [str(RUTA_DRIVER), "--version"],
+            [str(_ruta_sm), "--version"],
             capture_output=True,
             text=True,
             timeout=30,

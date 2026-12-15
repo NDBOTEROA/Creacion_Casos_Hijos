@@ -1,21 +1,27 @@
 # -*- mode: python ; coding: utf-8 -*-
 """Empaquetado en un único .exe sin consola.
 
-Se incluyen las imágenes de la interfaz y el chromedriver, que en tiempo de
-ejecución se resuelven con `recursos.ruta_recurso`.
+Se incluyen las imágenes de la interfaz y selenium-manager, que descarga y
+actualiza chromedriver automáticamente según la versión de Chrome instalada.
 """
 
+import selenium
 from pathlib import Path
 
 RAIZ = Path(SPECPATH)
+_SM = (
+    Path(selenium.__file__).parent
+    / "webdriver" / "common" / "windows" / "selenium-manager.exe"
+)
 
 a = Analysis(
     ['main.py'],
     pathex=[str(RAIZ)],
-    binaries=[],
+    binaries=[
+        (str(_SM), 'selenium/webdriver/common/windows'),
+    ],
     datas=[
         (str(RAIZ / 'images'), 'images'),
-        (str(RAIZ / 'chromedriver.exe'), '.'),
     ],
     hiddenimports=[
         'selenium.webdriver.chrome.webdriver',
