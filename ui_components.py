@@ -64,7 +64,10 @@ class RegistrosPanel:
         )
 
     def coincide_filtro(self, fila: Any) -> bool:
-        estado_requerido = self._ESTADOS_FILTRO[self.filtro_estado.get()]
+        estado = self.filtro_estado.get()
+        if estado not in self._ESTADOS_FILTRO:
+            return False
+        estado_requerido = self._ESTADOS_FILTRO[estado]
         texto_ci = self.filtro_ci.get().strip().casefold()
         return (
             (estado_requerido is None or fila["status"] == estado_requerido)

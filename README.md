@@ -4,8 +4,11 @@ Aplicación de escritorio para crear casos hijos de forma secuencial en Aranda.
 La interfaz (Tkinter) recibe el caso padre y la lista de registros; el navegador
 hace el resto y se cierra automáticamente al finalizar cada lote.
 
-**Versión 1.0.3** — descarga `AutoCase.exe` desde
+**Versión 1.1.1** — descarga `AutoCase-Setup-1.1.1.exe` (instalador) o
+`AutoCase.exe` (portable) desde
 [Releases](https://github.com/NDBOTEROA/Creacion_Casos_Hijos/releases/latest).
+
+Creado por **Nilson Daniel Botero Alzate**.
 
 ---
 
@@ -19,14 +22,20 @@ hace el resto y se cierra automáticamente al finalizar cada lote.
 | **Python 3.11 o superior** *(solo para ejecutar desde el código fuente)* | https://www.python.org/downloads/windows/ — marca *Add python.exe to PATH* al instalar. |
 
 
-## 2. Uso del ejecutable (recomendado)
+## 2. Instalación y uso del ejecutable (recomendado)
 
-1. Descarga `AutoCase.exe` del release más reciente.
-2. Guárdalo en una carpeta donde tengas permisos de escritura (por ejemplo
-   `Documentos\CasosHijos`); allí se crearán `logs\` y las capturas de error.
-   Si la carpeta no permite escritura, los registros van a `%LOCALAPPDATA%\AutoCase`.
-3. Haz doble clic. La primera vez Windows SmartScreen puede advertir que el
-   archivo no está firmado: **Más información → Ejecutar de todas formas**.
+1. Descarga `AutoCase-Setup-1.1.1.exe` del release más reciente y ejecútalo.
+   Se instala por usuario en `%LOCALAPPDATA%\Programs\AutoCase`, sin pedir
+   permisos de administrador, y crea el acceso directo **AutoCase** en el menú
+   Inicio. En **Configuración → Aplicaciones → Aplicaciones instaladas** (o
+   **Panel de control → Programas y características**) aparece únicamente como
+   **AutoCase**.
+2. La primera vez Windows SmartScreen puede advertir que el instalador no está
+   firmado: **Más información → Ejecutar de todas formas**.
+3. También puedes usar `AutoCase.exe` de forma portable: guárdalo en una carpeta
+   con permisos de escritura (por ejemplo `Documentos\CasosHijos`); allí se
+   crearán `logs\` y las capturas de error. Si la carpeta no permite escritura,
+   los registros van a `%LOCALAPPDATA%\AutoCase`.
 4. Para comprobar la instalación sin abrir Aranda:
 
 ```powershell
@@ -34,7 +43,8 @@ hace el resto y se cierra automáticamente al finalizar cada lote.
 ```
 
 Escribe `logs\autoprueba.log` con el estado de las imágenes, el selenium-manager,
-la interfaz y la escritura de registros; termina con `RESULTADO: OK`.
+la interfaz, la escritura de registros y la creación/lectura de la plantilla
+Excel; termina con `RESULTADO: OK`.
 
 ---
 
@@ -98,6 +108,11 @@ podrá contactar el dominio y se mostrará un mensaje indicándolo.
 2. Agrega los registros a mano, o usa **Plantilla** para bajar el Excel de
    ejemplo y **Cargar Excel** para subirlo lleno.
 3. Presiona **Continuar**. Se abre Chrome y los registros se procesan en orden.
+   Al entrar a Requerimientos o Incidentes, el listado se configura
+   automáticamente en **1000 casos por página** para encontrar el caso padre
+   aunque haya muchos registros.
+4. El botón **Acerca de** (o la tecla `F1`) abre la ventana con la descripción
+   del programa, la versión y el creador **Nilson Daniel Botero Alzate**.
 
 ### La plantilla de Excel
 
@@ -117,18 +132,22 @@ sin problema.
 
 - Cada fila muestra su estado; el panel superior indica procesados, completados,
   fallidos, pendientes, tiempo transcurrido y última acción.
-- El botón **Cancelar** solicita la detención; la operación web en curso termina
-  antes de parar.
-- Si hay registros con el mismo CI y asunto, puedes continuar igualmente o
-  cancelar antes de iniciar Chrome.
+- El botón **Cancelar** solicita la detención; la operación web en curso termina,
+  el navegador se cierra y la ventana se cierra automáticamente al finalizar.
+- Si hay registros con el mismo CI y asunto (comparando sin distinguir
+  mayúsculas ni espacios repetidos), puedes continuar igualmente o cancelar
+  antes de iniciar Chrome.
+- Al cargar un Excel se limpian los filtros de la tabla para mostrar el lote
+  completo recién cargado.
 
 ### Al terminar
 
 - **Todos exitosos** → tarjeta **¡Todo listo!** con el conteo; el navegador se
   cierra automáticamente.
 - **Con novedades** → **Terminó con novedades** con el resumen separado por
-  completados, fallidos, cancelados y pendientes. El botón **Reintentar fallidos**
-  vuelve a intentar solo esas filas.
+  completados, fallidos, cancelados y pendientes. El botón **Reintentar
+  fallidos y pendientes** vuelve a intentar las filas que no quedaron
+  completadas (por ejemplo, si se perdió la sesión a mitad del lote).
 
 ---
 
@@ -137,7 +156,7 @@ sin problema.
 | Archivo | Contenido |
 |---|---|
 | `logs/ejecuciones/ejecucion_<fecha>.log` | Log detallado de la ejecución. |
-| `logs/ejecuciones/ejecucion_<fecha>.json` | Resumen con conteos, caso padre y tipo (sin credenciales ni valores de CI/asunto). |
+| `logs/ejecuciones/ejecucion_<fecha>.json` | Resumen con conteos, resultado final, duración, fechas, caso padre, tipo y error (sin credenciales ni valores de CI/asunto). |
 | `logs/captures/fila_<n>_<fecha>.png` | Captura de pantalla de cada fila que falló. |
 | `logs/consola.log` | En el ejecutable (sin consola), todo lo que iría a la terminal. |
 | `logs/error_inicio.log` | Fallo al arrancar el programa. |
@@ -147,6 +166,12 @@ desde el código) y, si no permite escritura, `%LOCALAPPDATA%\AutoCase`.
 
 **Modo diagnóstico:** `ARANDA_MODO_DIAGNOSTICO=1` mantiene Chrome abierto tras
 un error para poder inspeccionar el estado del navegador antes de cerrar.
+
+Las esperas de la automatización se pueden ajustar con variables de entorno
+(en segundos) si Aranda responde más lento o para pruebas:
+`AUTOCASE_ESPERA_ALERTA` (10), `AUTOCASE_ESPERA_OPCION` (0.6),
+`AUTOCASE_ESPERA_PESTANA` (0.8), `AUTOCASE_ESPERA_GUARDADO` (10) y
+`AUTOCASE_ESPERA_SALIDA` (5).
 
 ---
 
@@ -165,16 +190,28 @@ ChromeDriver en tiempo de ejecución). `main.spec` define el ícono
 (`images/icon.ico`) y `version_info.txt` la versión que Windows muestra en las
 propiedades del archivo.
 
+Para generar también el instalador (requiere NSIS 3 instalado):
+
+```powershell
+.\build_installer.ps1
+```
+
+Esto reconstruye `dist\AutoCase.exe` y crea
+`dist\AutoCase-Setup-1.1.1.exe`. El script del instalador está en
+`installer\AutoCase.nsi` y registra la entrada **AutoCase** en Aplicaciones
+instaladas con el editor **Nilson Daniel Botero Alzate**.
+
 Antes de publicar una versión nueva, ejecuta las pruebas y la autoprueba:
 
 ```powershell
-python -m unittest discover -s tests
+python -m unittest discover -s tests -v
+python main.py --autoprueba
 .\dist\AutoCase.exe --autoprueba
 ```
 
-Luego etiqueta el commit y adjunta el `.exe` al release en GitHub:
+Luego etiqueta el commit y adjunta el `.exe` y el instalador al release en GitHub:
 
 ```powershell
-git tag -a v1.0.2 -m "v1.0.2"
-git push origin v1.0.2
+git tag -a v1.1.1 -m "v1.1.1"
+git push origin v1.1.1
 ```

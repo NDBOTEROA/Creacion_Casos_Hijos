@@ -7,7 +7,13 @@ import ctypes
 from PIL import Image, ImageSequence, ImageTk
 
 from excel_io import ErrorPlantilla, crear_plantilla, leer_casos_desde_excel
-from recursos import ruta_recurso
+from recursos import (
+    AUTOR as APP_CREADOR,
+    DESCRIPCION_APP as APP_DESCRIPTION,
+    NOMBRE_APP,
+    VERSION,
+    ruta_recurso,
+)
 from validaciones import (
     describir_duplicados,
     normalizar_identificador_caso,
@@ -27,6 +33,8 @@ COLORS = {
     "sidebar_deep": "#202429",
     "sidebar_text": "#F5F2EA",
     "sidebar_muted": "#B9B7B0",
+    "sidebar_line": "#3D434A",
+    "sidebar_inactive": "#3A4046",
     "surface": "#FFFEFC",
     "surface_alt": "#F7F4EF",
     "ink": "#292D32",
@@ -109,6 +117,126 @@ def _area_de_trabajo() -> tuple[int, int, int, int]:
     return 0, 0, 0, 0
 
 
+def _mostrar_acerca_de(parent: tk.Misc) -> None:
+    """Abre una ventana modal con la descripción y el creador del programa."""
+    existente = getattr(parent, "_ventana_acerca", None)
+    if existente is not None:
+        try:
+            if existente.winfo_exists():
+                existente.deiconify()
+                existente.lift()
+                existente.focus_force()
+                return
+        except tk.TclError:
+            pass
+
+    acerca = tk.Toplevel(parent)
+    parent._ventana_acerca = acerca  # type: ignore[attr-defined]
+    acerca.withdraw()
+    acerca.title(f"Acerca de {NOMBRE_APP}")
+    acerca.configure(bg=COLORS["app_bg"])
+    acerca.resizable(False, False)
+    try:
+        acerca.transient(parent.winfo_toplevel())
+    except tk.TclError:
+        pass
+    try:
+        acerca.iconbitmap(default=str(ruta_recurso("images", "icon.ico")))
+    except tk.TclError:
+        pass
+
+    def cerrar() -> None:
+        try:
+            acerca.grab_release()
+        except tk.TclError:
+            pass
+        parent._ventana_acerca = None  # type: ignore[attr-defined]
+        acerca.destroy()
+
+    tarjeta = tk.Frame(
+        acerca,
+        bg=COLORS["surface"],
+        highlightthickness=1,
+        highlightbackground=COLORS["line_dark"],
+    )
+    tarjeta.pack(padx=24, pady=24, fill="both", expand=True)
+    tk.Label(
+        tarjeta,
+        image=_cargar_logo(84),
+        bg=COLORS["surface"],
+    ).pack(pady=(26, 12))
+    tk.Label(
+        tarjeta,
+        text=NOMBRE_APP,
+        bg=COLORS["surface"],
+        fg=COLORS["ink"],
+        font=(FONT, 20, "bold"),
+    ).pack()
+    tk.Label(
+        tarjeta,
+        text=f"Versión {VERSION}",
+        bg=COLORS["surface"],
+        fg=COLORS["muted"],
+        font=(FONT, 9),
+    ).pack(pady=(3, 14))
+    tk.Label(
+        tarjeta,
+        text=APP_DESCRIPTION,
+        bg=COLORS["surface"],
+        fg=COLORS["ink"],
+        font=(FONT, 10),
+        wraplength=360,
+        justify="center",
+    ).pack(padx=34)
+    tk.Frame(tarjeta, bg=COLORS["line"], height=1).pack(
+        fill="x", padx=34, pady=18
+    )
+    tk.Label(
+        tarjeta,
+        text="CREADO POR",
+        bg=COLORS["surface"],
+        fg=COLORS["muted"],
+        font=(FONT, 8, "bold"),
+    ).pack()
+    tk.Label(
+        tarjeta,
+        text=APP_CREADOR,
+        bg=COLORS["surface"],
+        fg=COLORS["ink"],
+        font=(FONT, 12, "bold"),
+    ).pack(pady=(4, 0))
+    ttk.Button(
+        tarjeta,
+        text="Cerrar",
+        style="Primary.TButton",
+        command=cerrar,
+    ).pack(pady=(22, 0))
+
+    acerca.protocol("WM_DELETE_WINDOW", cerrar)
+    acerca.bind("<Escape>", lambda _event: cerrar())
+    acerca.bind("<Return>", lambda _event: cerrar())
+    acerca.update_idletasks()
+    ancho = max(430, acerca.winfo_reqwidth())
+    alto = acerca.winfo_reqheight()
+    try:
+        padre = parent.winfo_toplevel()
+        x = padre.winfo_rootx() + max(
+            0, (padre.winfo_width() - ancho) // 2
+        )
+        y = padre.winfo_rooty() + max(
+            0, (padre.winfo_height() - alto) // 2
+        )
+    except tk.TclError:
+        x = y = 0
+    acerca.geometry(f"{ancho}x{alto}+{x}+{y}")
+    acerca.deiconify()
+    try:
+        acerca.grab_set()
+    except tk.TclError:
+        pass
+    acerca.focus_set()
+
+
 class FilaCaso(TypedDict):
     frame: tk.Frame
     numero: tk.Label
@@ -179,6 +307,7 @@ def seleccionar_caso_padre(
     etiqueta_ultima_accion: tk.Label | None = None
     proceso_iniciado = False
     proceso_activo = [False]
+    cierre_pendiente = [False]
     inicio_operacion: list[float | None] = [None]
     accion_actual = ["Esperando inicio"]
     tarea_reloj: list[str | None] = [None]
@@ -196,6 +325,14 @@ def seleccionar_caso_padre(
     registros_panel = RegistrosPanel(filas, filtro_estado, filtro_ci)
     caso_padre_panel: CasoPadrePanel | None = None
     barra_acciones: BarraAcciones | None = None
+    # Se registran una sola vez: crear comandos Tcl por cada fila (500+) los
+    # acumula durante toda la sesión y ralentiza la interfaz.
+    validar_entrada_ci = ventana.register(
+        lambda propuesta: limitar_longitud(propuesta, 6)
+    )
+    validar_entrada_asunto = ventana.register(
+        lambda propuesta: limitar_longitud(propuesta, 130)
+    )
 
     def seleccionar_tipo(valor: str) -> None:
         if not tipos_habilitados:
@@ -355,20 +492,16 @@ def seleccionar_caso_padre(
         filas.remove(fila)
         reordenar_filas()
         actualizar_contador()
-        actualizar_scroll()
-        actualizar_boton()
+        if not carga_en_bloque[0]:
+            actualizar_scroll()
+            actualizar_boton()
+            actualizar_panel_progreso()
 
     def agregar_fila(desplazar_al_nuevo: bool = True) -> None:
         assert contenedor_filas is not None
         numero = len(filas) + 1
         ci_var = tk.StringVar()
         asunto_var = tk.StringVar()
-        validar_ci = ventana.register(
-            lambda propuesta: limitar_longitud(propuesta, 6)
-        )
-        validar_asunto = ventana.register(
-            lambda propuesta: limitar_longitud(propuesta, 130)
-        )
 
         fila_frame = tk.Frame(
             contenedor_filas,
@@ -407,7 +540,7 @@ def seleccionar_caso_padre(
             style="Field.TEntry",
             width=18,
             validate="key",
-            validatecommand=(validar_ci, "%P"),
+            validatecommand=(validar_entrada_ci, "%P"),
         )
         campo_ci.grid(row=0, column=2, sticky="ew", padx=(0, 12), pady=10)
 
@@ -416,7 +549,7 @@ def seleccionar_caso_padre(
             textvariable=asunto_var,
             style="Field.TEntry",
             validate="key",
-            validatecommand=(validar_asunto, "%P"),
+            validatecommand=(validar_entrada_asunto, "%P"),
         )
         campo_asunto.grid(row=0, column=3, sticky="ew", padx=(0, 12), pady=10)
         fila_frame.grid_columnconfigure(3, weight=3)
@@ -444,9 +577,10 @@ def seleccionar_caso_padre(
         ci_var.trace_add("write", lambda *_: (limpiar_estado(), actualizar_boton()))
         asunto_var.trace_add("write", lambda *_: (limpiar_estado(), actualizar_boton()))
         actualizar_contador()
-        actualizar_scroll()
-        actualizar_boton()
         if not carga_en_bloque[0]:
+            actualizar_scroll()
+            actualizar_boton()
+            actualizar_panel_progreso()
             campo_ci.focus_set()
 
         # Después de crear una fila, lleva la vista hasta el registro nuevo.
@@ -522,17 +656,17 @@ def seleccionar_caso_padre(
     acciones_resumen.pack(padx=52, pady=(0, 34))
     boton_reintentar = ttk.Button(
         acciones_resumen,
-        text="Reintentar fallidos",
+        text="Reintentar fallidos y pendientes",
         style="Primary.TButton",
         command=lambda: reintentar_fallidos(),
     )
-    boton_reintentar.pack(side="left", padx=(0, 10))
-    ttk.Button(
+    boton_ver_registros = ttk.Button(
         acciones_resumen,
         text="Ver registros",
         style="Secondary.TButton",
         command=lambda: capa_resumen.place_forget(),
-    ).pack(side="left", padx=(0, 10))
+    )
+    boton_ver_registros.pack(side="left", padx=(0, 10))
     ttk.Button(
         acciones_resumen,
         text="Cerrar",
@@ -574,8 +708,10 @@ def seleccionar_caso_padre(
                 text="!", bg=COLORS["danger_soft"], fg=COLORS["danger"]
             )
             titulo_resumen.configure(text="Terminó con novedades")
-            if fallidos:
-                boton_reintentar.pack(side="left", padx=(0, 10), before=acciones_resumen.winfo_children()[1])
+            if fallidos or pendientes:
+                boton_reintentar.pack(
+                    side="left", padx=(0, 10), before=boton_ver_registros
+                )
             actualizar_estado(" · ".join(partes), "danger")
 
         texto_resumen = "\n".join(partes)
@@ -633,6 +769,8 @@ def seleccionar_caso_padre(
         _animar_gif()
 
     def descargar_plantilla() -> None:
+        if carga_en_bloque[0]:
+            return
         destino = filedialog.asksaveasfilename(
             parent=ventana,
             title="Guardar plantilla de casos hijos",
@@ -664,7 +802,7 @@ def seleccionar_caso_padre(
             controlador.notificar_excel(casos, None, caso_padre)
 
     def cargar_excel() -> None:
-        if proceso_iniciado:
+        if proceso_iniciado or carga_en_bloque[0]:
             return
         origen = filedialog.askopenfilename(
             parent=ventana,
@@ -703,6 +841,7 @@ def seleccionar_caso_padre(
         actualizar_contador()
         actualizar_scroll()
         actualizar_boton()
+        actualizar_panel_progreso()
         mostrar_cargando(False)
 
         mensaje = f"Se cargaron {total} registros desde el Excel."
@@ -748,6 +887,10 @@ def seleccionar_caso_padre(
         if crudo:
             caso_var.set(normalizado or crudo)
 
+        # Al cargar un lote nuevo se limpian los filtros para que todas las
+        # filas recién cargadas queden visibles.
+        filtro_estado.set("Todos")
+        filtro_ci.set("")
         carga_en_bloque[0] = True
         mostrar_cargando(True, f"Cargando {len(casos)} registros…")
         for fila in list(filas):
@@ -793,8 +936,11 @@ def seleccionar_caso_padre(
             tarea_reloj[0] = None
         proceso_iniciado = True
         proceso_activo[0] = True
+        cierre_pendiente[0] = False
         inicio_operacion[0] = time.monotonic()
         accion_actual[0] = "Preparando la sesión de Aranda"
+        if boton_cancelar is not None:
+            boton_cancelar.configure(text="Cancelar", state="normal")
         if barra_acciones is not None:
             barra_acciones.iniciar()
         if caso_padre_panel is not None and tipos_habilitados:
@@ -854,8 +1000,9 @@ def seleccionar_caso_padre(
 
     def reintentar_fallidos() -> None:
         indices = [
-            indice for indice, fila in enumerate(filas)
-            if fila["status"] == "fallido"
+            indice
+            for indice, fila in enumerate(filas)
+            if fila["status"] in {"fallido", "pendiente"}
         ]
         if not indices:
             return
@@ -863,7 +1010,11 @@ def seleccionar_caso_padre(
         filtro_estado.set("Todos")
         filtro_ci.set("")
         for indice in indices:
-            actualizar_estado_fila(indice, False, "pendiente")
+            fila = filas[indice]
+            fila["status"] = "pendiente"
+            fila["status_widget"].configure(text="•", fg=COLORS["muted"])
+        aplicar_filtro()
+        actualizar_panel_progreso()
         detalles = [
             (filas[indice]["ci"].get().strip(), filas[indice]["asunto"].get().strip())
             for indice in indices
@@ -871,21 +1022,36 @@ def seleccionar_caso_padre(
         iniciar_lote(detalles, indices)
 
     def cancelar() -> None:
-        if proceso_iniciado:
-            continuar_cancelacion = messagebox.askyesno(
-                "Cancelar automatización",
-                "Si cancelas ahora, recuerda hasta dónde avanzó el proceso en el navegador.\n\n"
-                "¿Deseas cerrar esta interfaz?",
-                parent=ventana,
-            )
-            if not continuar_cancelacion:
+        if proceso_activo[0]:
+            if cierre_pendiente[0]:
+                if messagebox.askyesno(
+                    "Cerrar AutoCase",
+                    "La automatización aún se está deteniendo y el navegador "
+                    "terminará de cerrarse en segundo plano.\n\n"
+                    "¿Cerrar la ventana de todos modos?",
+                    parent=ventana,
+                ):
+                    ventana.destroy()
                 return
+            if not messagebox.askyesno(
+                "Cancelar automatización",
+                "La automatización se detendrá al terminar la operación actual "
+                "y la ventana se cerrará automáticamente.\n\n"
+                "¿Deseas cancelar?",
+                parent=ventana,
+            ):
+                return
+            cierre_pendiente[0] = True
             controlador.solicitar_cancelacion()
             actualizar_estado(
-                "Cancelación solicitada. El navegador se detendrá al terminar la operación actual.",
+                "Cancelación solicitada. El navegador se detendrá al terminar "
+                "la operación actual…",
                 "danger",
             )
+            if boton_cancelar is not None:
+                boton_cancelar.configure(text="Cancelando…", state="disabled")
             _detener_animacion_paso_03(False)
+            return
         ventana.destroy()
 
     # Layout base: barra lateral + área principal.
@@ -919,7 +1085,7 @@ def seleccionar_caso_padre(
         bg=COLORS["sidebar"],
     ).pack(pady=(4, 12))
 
-    tk.Frame(_contenido_mini, bg="#33467C", height=1).pack(fill="x", padx=12, pady=(0, 14))
+    tk.Frame(_contenido_mini, bg=COLORS["sidebar_line"], height=1).pack(fill="x", padx=12, pady=(0, 14))
 
     _mini_badge_01 = tk.Label(
         _contenido_mini, text="01",
@@ -935,7 +1101,7 @@ def seleccionar_caso_padre(
     _mini_badge_02.pack(pady=(0, 10))
     _mini_badge_03 = tk.Label(
         _contenido_mini, text="03",
-        bg="#33467C", fg="white",
+        bg=COLORS["sidebar_inactive"], fg="white",
         font=(FONT, 8, "bold"), width=3, pady=5,
     )
     _mini_badge_03.pack(pady=(0, 10))
@@ -961,7 +1127,7 @@ def seleccionar_caso_padre(
         bg=COLORS["sidebar"], fg="white",
     ).pack(fill="x", pady=(2, 10))
 
-    tk.Frame(_contenido_sidebar, bg="#33467C", height=1).pack(fill="x", padx=28, pady=18)
+    tk.Frame(_contenido_sidebar, bg=COLORS["sidebar_line"], height=1).pack(fill="x", padx=28, pady=18)
 
     _crear_paso(_contenido_sidebar, "01", "Caso padre", "Selecciona el tipo de caso", activo=True)
     _crear_paso(_contenido_sidebar, "02", "Detalles", "Añade los activos y asuntos", activo=True)
@@ -1054,10 +1220,15 @@ def seleccionar_caso_padre(
                 break
             if evento[0] == "fin":
                 proceso_activo[0] = False
+                accion_actual[0] = "Proceso finalizado"
+                actualizar_panel_progreso()
                 exito_global = bool(filas) and all(
                     fila["status"] == "completado" for fila in filas
                 )
                 _detener_animacion_paso_03(exito_global)
+                if cierre_pendiente[0]:
+                    ventana.destroy()
+                    return
                 mostrar_resumen_final(
                     evento[1], evento[2] if len(evento) > 2 else None
                 )
@@ -1402,6 +1573,12 @@ def seleccionar_caso_padre(
     etiqueta_estado.grid(row=0, column=0, sticky="w")
     acciones = tk.Frame(pie, bg=COLORS["app_bg"])
     acciones.grid(row=0, column=1, sticky="e")
+    ttk.Button(
+        acciones,
+        text="Acerca de",
+        style="Secondary.TButton",
+        command=lambda: _mostrar_acerca_de(ventana),
+    ).pack(side="left", padx=(0, 10))
     boton_cancelar = ttk.Button(
         acciones,
         text="Cancelar",
@@ -1422,6 +1599,7 @@ def seleccionar_caso_padre(
     campo_caso.focus_set()
     ventana.bind("<Escape>", lambda _event: cancelar())
     ventana.bind("<Return>", lambda _event: confirmar())
+    ventana.bind("<F1>", lambda _event: _mostrar_acerca_de(ventana))
     ventana.protocol("WM_DELETE_WINDOW", cancelar)
     ventana.after_idle(actualizar_scroll)
     ventana.mainloop()
@@ -1458,7 +1636,7 @@ def _configurar_estilos(style: ttk.Style) -> None:
         padding=(19, 10),
         font=(FONT, 10, "bold"),
     )
-    style.map("Primary.TButton", background=[("active", COLORS["primary_dark"]), ("disabled", "#B9C3E8")], foreground=[("disabled", "#EEF2FF")])
+    style.map("Primary.TButton", background=[("active", COLORS["primary_dark"]), ("disabled", "#D8C7BD")], foreground=[("disabled", "#FFF8F4")])
     style.configure("Secondary.TButton", background=COLORS["surface"], foreground=COLORS["muted"], bordercolor=COLORS["line_dark"], padding=(16, 9), font=(FONT, 10, "bold"))
     style.map("Secondary.TButton", background=[("active", COLORS["surface_alt"])], foreground=[("active", COLORS["ink"])])
     style.configure("Quiet.TButton", background=COLORS["surface"], foreground=COLORS["danger"], borderwidth=0, padding=(8, 6), font=(FONT, 9))
@@ -1470,7 +1648,7 @@ def _configurar_estilos(style: ttk.Style) -> None:
 
 
 def _crear_paso(parent: tk.Widget, numero: str, titulo: str, descripcion: str, activo: bool) -> dict:
-    color_bola = COLORS["primary"] if activo else "#33467C"
+    color_bola = COLORS["primary"] if activo else COLORS["sidebar_inactive"]
     color_titulo = COLORS["sidebar_text"] if activo else COLORS["sidebar_muted"]
     fila = tk.Frame(parent, bg=COLORS["sidebar"])
     fila.pack(fill="x", padx=28, pady=(0, 21))

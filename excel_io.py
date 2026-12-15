@@ -5,9 +5,11 @@ from __future__ import annotations
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
+from zipfile import BadZipFile
 
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.utils.exceptions import InvalidFileException
 from openpyxl.worksheet.datavalidation import DataValidation
 
 HOJA_DATOS = "Datos"
@@ -72,7 +74,9 @@ def _texto(valor: Any) -> str:
             return format(Decimal(str(valor)).normalize(), "f")
         except InvalidOperation:
             return str(valor).strip()
-    return str(valor).strip()
+    # Colapsa saltos de línea y espacios repetidos que suelen venir al pegar
+    # desde Excel; así el asunto y el CI quedan limpios antes de validarlos.
+    return " ".join(str(valor).split())
 
 
 def crear_plantilla(ruta: str | Path) -> Path:
@@ -148,6 +152,7 @@ def crear_plantilla(ruta: str | Path) -> Path:
         celda_texto.font = _FUENTE_CUERPO
         celda_texto.alignment = Alignment(wrap_text=True, vertical="top")
 
+    destino.parent.mkdir(parents=True, exist_ok=True)
     libro.save(destino)
     return destino
 
@@ -177,7 +182,23 @@ def leer_casos_desde_excel(ruta: str | Path) -> tuple[str, list[tuple[str, str]]
     fila si algún registro es inválido, de modo que la carga se cancele completa
     en vez de entrar a medias.
     """
-    libro = load_workbook(Path(ruta), read_only=True, data_only=True)
+    try:
+        libro = load_workbook(Path(ruta), read_only=True, data_only=True)
+    except FileNotFoundError as error:
+        raise ErrorPlantilla(
+            ["No se encontró el archivo seleccionado. Verifica que siga en esa carpeta."]
+        ) from error
+    except PermissionError as error:
+        raise ErrorPlantilla(
+            ["No se pudo abrir el archivo. Ciérralo en Excel e inténtalo de nuevo."]
+        ) from error
+    except (BadZipFile, InvalidFileException, OSError, ValueError) as error:
+        raise ErrorPlantilla(
+            [
+                "No se pudo abrir el archivo. Asegúrate de que sea un libro "
+                ".xlsx válido y que no esté dañado."
+            ]
+        ) from error
     try:
         if HOJA_DATOS not in libro.sheetnames:
             raise ErrorPlantilla(

@@ -1,0 +1,163 @@
+import os
+import threading
+import time
+import unittest
+from unittest.mock import patch
+
+from selenium.common.exceptions import TimeoutException, WebDriverException
+
+from browser import (
+    AutomatizacionCancelada,
+    _clic_con_mouse,
+    _desplazamiento_clic,
+    _esperar,
+    _resolver_punto_clic,
+    _segundos_espera,
+    _xpath_literal,
+    comprobar_cancelacion,
+    configurar_tamano_pagina_1000,
+    xpath_celda_caso,
+    xpath_fila_caso,
+)
+
+
+class XPathTests(unittest.TestCase):
+    def test_literal_xpath_escapa_comillas(self):
+        self.assertEqual(_xpath_literal("123"), "'123'")
+        self.assertEqual(_xpath_literal("a'b"), "\"a'b\"")
+        self.assertEqual(_xpath_literal("a'b\"c"), "concat('a', \"'\", 'b\"c')")
+
+    def test_xpath_de_caso_numerico_y_codigo(self):
+        self.assertIn("normalize-space(.) = '123456'", xpath_fila_caso(" 123456 "))
+        self.assertIn("RF-2024-1-123", xpath_fila_caso("RF-2024-1-123"))
+        self.assertIn("normalize-space(.) = '123456'", xpath_celda_caso("123456"))
+
+
+class EsperaTests(unittest.TestCase):
+    def test_espera_respeta_cancelacion(self):
+        evento = threading.Event()
+        evento.set()
+        with self.assertRaises(AutomatizacionCancelada):
+            _esperar(10, evento)
+        with self.assertRaises(AutomatizacionCancelada):
+            comprobar_cancelacion(evento)
+
+    def test_espera_devuelve_control_al_cumplir_tiempo(self):
+        inicio = time.monotonic()
+        _esperar(0.01)
+        self.assertLess(time.monotonic() - inicio, 1.0)
+
+    def test_lee_espera_configurable_con_limites(self):
+        with patch.dict(os.environ, {"AUTOCASE_PRUEBA_ESPERA": "2.5"}):
+            self.assertEqual(_segundos_espera("AUTOCASE_PRUEBA_ESPERA", 10), 2.5)
+        with patch.dict(os.environ, {"AUTOCASE_PRUEBA_ESPERA": "999"}):
+            self.assertEqual(_segundos_espera("AUTOCASE_PRUEBA_ESPERA", 10), 120)
+        with patch.dict(os.environ, {"AUTOCASE_PRUEBA_ESPERA": "no-numero"}):
+            self.assertEqual(_segundos_espera("AUTOCASE_PRUEBA_ESPERA", 10), 10)
+
+
+class ClicPrecisoTests(unittest.TestCase):
+    def test_desplazamiento_desde_el_centro_del_elemento(self):
+        self.assertEqual(
+            _desplazamiento_clic({"dx": 12.6, "dy": -3.2}), (13, -3)
+        )
+        self.assertEqual(_desplazamiento_clic({}), (0, 0))
+
+    def test_clic_usa_el_punto_exacto_calculado(self):
+        registro = {}
+
+        class CadenaFalsa:
+            def __init__(self, driver):
+                registro["driver"] = driver
+
+            def move_to_element_with_offset(self, elemento, dx, dy):
+                registro["offset"] = (elemento, dx, dy)
+                return self
+
+            def click(self):
+                registro["click"] = True
+                return self
+
+            def perform(self):
+                registro["perform"] = True
+
+        with patch("browser.ActionChains", CadenaFalsa):
+            _clic_con_mouse(
+                object(),
+                "elemento",
+                {"dx": 12.6, "dy": -3.2},
+            )
+
+        self.assertEqual(registro["offset"], ("elemento", 13, -3))
+        self.assertTrue(registro["click"])
+        self.assertTrue(registro["perform"])
+
+    def test_resolver_punto_reintenta_hasta_que_el_punto_es_clicable(self):
+        class DriverFalso:
+            def __init__(self):
+                self.respuestas = [None, {"x": 10, "y": 20, "dx": 0, "dy": 0}]
+
+            def execute_script(self, *args):
+                return self.respuestas.pop(0)
+
+        punto = _resolver_punto_clic(
+            DriverFalso(), "elemento", espera=1.0
+        )
+        self.assertEqual((punto["x"], punto["y"]), (10, 20))
+
+    def test_resolver_punto_falla_si_el_elemento_esta_oculto(self):
+        class DriverFalso:
+            def execute_script(self, *args):
+                return None
+
+        with self.assertRaises(WebDriverException):
+            _resolver_punto_clic(DriverFalso(), "elemento", espera=0)
+
+        class DriverConError:
+            def execute_script(self, *args):
+                raise WebDriverException("elemento obsoleto")
+
+        with self.assertRaises(WebDriverException):
+            _resolver_punto_clic(DriverConError(), "elemento", espera=0)
+
+
+class TamanoPaginaTests(unittest.TestCase):
+    class EsperaFalsa:
+        def __init__(self, driver):
+            self.driver = driver
+
+        def until(self, condicion):
+            for _ in range(10):
+                resultado = condicion(self.driver)
+                if resultado:
+                    return resultado
+            raise TimeoutException("No se cumplió la condición")
+
+    class DriverFalso:
+        def __init__(self, respuestas):
+            self.respuestas = list(respuestas)
+
+        def execute_script(self, _script):
+            return self.respuestas.pop(0) if self.respuestas else "sin-control"
+
+    def test_fija_el_listado_en_1000_aunque_tarde_en_aparecer(self):
+        driver = self.DriverFalso(
+            ["sin-control", "visible:10;valor:10", "ok"]
+        )
+        self.assertTrue(
+            configurar_tamano_pagina_1000(
+                driver, self.EsperaFalsa(driver)
+            )
+        )
+
+    def test_avisa_sin_interrumpir_si_no_encuentra_el_selector(self):
+        driver = self.DriverFalso([])
+        self.assertFalse(
+            configurar_tamano_pagina_1000(
+                driver, self.EsperaFalsa(driver)
+            )
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -347,8 +347,10 @@ def _desempaquetar(buffer: wintypes.LPVOID, tamano: int) -> tuple[str, str]:
         )
         if exito:
             usuario, password = buf_usuario.value, buf_password.value
-            # Se limpian los búferes intermedios de la contraseña.
+            # Se limpian los búferes intermedios (especialmente la contraseña).
             ctypes.memset(buf_password, 0, ctypes.sizeof(buf_password))
+            ctypes.memset(buf_usuario, 0, ctypes.sizeof(buf_usuario))
+            ctypes.memset(buf_dominio, 0, ctypes.sizeof(buf_dominio))
             return usuario, password
         if ctypes.get_last_error() != _ERROR_INSUFFICIENT_BUFFER:
             break
@@ -428,6 +430,7 @@ def solicitar_y_validar_credenciales(
     """
     error_previo = 0
     rechazos = 0
+    max_intentos = max(1, max_intentos)
     usuario_previo = _usuario_de_windows()
 
     while True:
@@ -439,11 +442,11 @@ def solicitar_y_validar_credenciales(
         password = credenciales[1]
         usuario_previo = usuario
 
-        if not usuario or not password:
-            error_previo = _ERROR_LOGON_FAILURE
-            continue
-
-        resultado = validar_credenciales(usuario, password, dominio)
+        resultado = (
+            ResultadoValidacion.RECHAZADAS
+            if not usuario or not password
+            else validar_credenciales(usuario, password, dominio)
+        )
 
         if resultado is ResultadoValidacion.VALIDAS:
             return usuario, password

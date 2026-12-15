@@ -1,3 +1,4 @@
+import os
 import time
 import threading
 
@@ -23,81 +24,287 @@ def comprobar_cancelacion(cancel_event: threading.Event | None) -> None:
         raise AutomatizacionCancelada("La automatización fue cancelada por el usuario.")
 
 
+def _segundos_espera(variable: str, defecto: float) -> float:
+    """Lee una espera configurable desde el entorno, con límites seguros."""
+    valor = os.getenv(variable, "").strip()
+    if not valor:
+        return defecto
+    try:
+        segundos = float(valor)
+    except ValueError:
+        return defecto
+    return max(0.0, min(segundos, 120.0))
+
+
+def _esperar(
+    segundos: float,
+    cancel_event: threading.Event | None = None,
+) -> None:
+    """Espera de forma cancelable, sin bloquear el aviso de detención."""
+    fin = time.monotonic() + max(0.0, segundos)
+    while True:
+        comprobar_cancelacion(cancel_event)
+        restante = fin - time.monotonic()
+        if restante <= 0:
+            return
+        time.sleep(min(0.2, restante))
+
+
+_JS_PUNTO_CLIC = r"""
+const elemento = arguments[0];
+const descripcion = arguments[1] || 'elemento';
+if (!elemento) {
+    return null;
+}
+elemento.scrollIntoView({block: 'center', inline: 'center', behavior: 'instant'});
+const rect = elemento.getBoundingClientRect();
+const ancho = window.innerWidth || document.documentElement.clientWidth;
+const alto = window.innerHeight || document.documentElement.clientHeight;
+const left = Math.max(0, rect.left);
+const right = Math.min(ancho, rect.right);
+const top = Math.max(0, rect.top);
+const bottom = Math.min(alto, rect.bottom);
+if (right - left < 2 || bottom - top < 2) {
+    return null;
+}
+const acepta = (hit) => (
+    hit && (
+        hit === elemento ||
+        elemento.contains(hit) ||
+        hit.contains(elemento)
+    )
+);
+// Se prueba el centro y varios puntos interiores visibles para evitar
+// encabezados fijos, menús superpuestos o bordes fuera del viewport.
+const candidatos = [
+    [0.5, 0.5], [0.5, 0.35], [0.5, 0.65], [0.25, 0.5], [0.75, 0.5],
+    [0.5, 0.2], [0.5, 0.8], [0.2, 0.3], [0.8, 0.3], [0.2, 0.7], [0.8, 0.7],
+];
+for (const [fx, fy] of candidatos) {
+    const px = left + (right - left) * fx;
+    const py = top + (bottom - top) * fy;
+    const hit = document.elementFromPoint(px, py);
+    if (acepta(hit)) {
+        const centerX = rect.left + rect.width / 2;
+        const centerY = rect.top + rect.height / 2;
+        return {
+            x: px,
+            y: py,
+            dx: px - centerX,
+            dy: py - centerY,
+            descripcion: descripcion,
+        };
+    }
+}
+return null;
+"""
+
+_JS_ANIMAR_CURSOR = r"""
+const punto = arguments[0];
+const descripcion = arguments[1];
+const conAnillo = arguments[2];
+const finalizar = arguments[arguments.length - 1];
+let cursor = document.getElementById('cursor-falso-aranda');
+let anillo = document.getElementById('anillo-clic-aranda');
+if (!cursor) {
+    cursor = document.createElement('div');
+    cursor.id = 'cursor-falso-aranda';
+    cursor.innerHTML = `
+        <svg width="30" height="38" viewBox="0 0 30 38">
+            <path d="M3 2 L4 31 L11 24 L17 36 L22 34 L16 22 L27 22 Z"
+                  fill="#000" stroke="#fff" stroke-width="2"
+                  stroke-linejoin="round"/>
+        </svg>`;
+    Object.assign(cursor.style, {
+        position: 'fixed', width: '30px', height: '38px',
+        zIndex: '2147483646', pointerEvents: 'none', opacity: '0',
+        transform: 'translate(-2px, -2px) scale(.9)',
+        transition: 'left .26s ease, top .26s ease, opacity .2s ease, transform .12s ease',
+        filter: 'drop-shadow(1px 2px 2px rgba(0,0,0,.5))'
+    });
+    document.body.appendChild(cursor);
+}
+if (!anillo) {
+    anillo = document.createElement('div');
+    anillo.id = 'anillo-clic-aranda';
+    Object.assign(anillo.style, {
+        position: 'fixed', width: '22px', height: '22px',
+        border: '3px solid #f5846f', borderRadius: '50%',
+        zIndex: '2147483645', pointerEvents: 'none', opacity: '0',
+        transform: 'translate(-50%, -50%) scale(.45)',
+        transition: 'transform .28s ease, opacity .28s ease'
+    });
+    document.body.appendChild(anillo);
+}
+cursor.style.left = `${punto.x}px`;
+cursor.style.top = `${punto.y}px`;
+cursor.style.opacity = '1';
+cursor.style.transform = 'translate(-2px, -2px) scale(.9)';
+anillo.style.opacity = '0';
+anillo.style.left = `${punto.x}px`;
+anillo.style.top = `${punto.y}px`;
+window.setTimeout(() => {
+    if (conAnillo) {
+        cursor.style.transform = 'translate(-2px, -2px) scale(.72)';
+        anillo.style.opacity = '1';
+        anillo.style.transform = 'translate(-50%, -50%) scale(1.5)';
+        window.setTimeout(() => {
+            console.debug(`Clic animado en: ${descripcion}`);
+            finalizar();
+        }, 120);
+    } else {
+        console.debug(`Cursor preparado para: ${descripcion}`);
+        finalizar();
+    }
+}, 260);
+"""
+
+_JS_REUBICAR_CURSOR = r"""
+const punto = arguments[0];
+const cursor = document.getElementById('cursor-falso-aranda');
+const anillo = document.getElementById('anillo-clic-aranda');
+if (cursor) {
+    cursor.style.transition = 'none';
+    cursor.style.left = `${punto.x}px`;
+    cursor.style.top = `${punto.y}px`;
+    cursor.style.opacity = '1';
+    cursor.style.transform = 'translate(-2px, -2px) scale(.72)';
+    window.requestAnimationFrame(() => {
+        cursor.style.transition = 'left .26s ease, top .26s ease, opacity .2s ease, transform .12s ease';
+    });
+}
+if (anillo) {
+    anillo.style.transition = 'none';
+    anillo.style.left = `${punto.x}px`;
+    anillo.style.top = `${punto.y}px`;
+    anillo.style.opacity = '1';
+    anillo.style.transform = 'translate(-50%, -50%) scale(1.5)';
+    window.requestAnimationFrame(() => {
+        anillo.style.transition = 'transform .28s ease, opacity .28s ease';
+    });
+}
+"""
+
+
+def _desplazamiento_clic(punto: dict) -> tuple[int, int]:
+    """Devuelve el desplazamiento entero desde el centro del elemento."""
+    return (
+        round(float(punto.get("dx", 0) or 0)),
+        round(float(punto.get("dy", 0) or 0)),
+    )
+
+
+def _resolver_punto_clic(
+    driver: webdriver.Chrome,
+    elemento,
+    descripcion: str = "elemento",
+    espera: float = 2.0,
+    cancel_event: threading.Event | None = None,
+) -> dict:
+    """Encuentra un punto visible del elemento que realmente recibe el clic."""
+    fin = time.monotonic() + max(0.0, espera)
+    ultimo_error: Exception | None = None
+    while True:
+        comprobar_cancelacion(cancel_event)
+        try:
+            punto = driver.execute_script(
+                _JS_PUNTO_CLIC, elemento, descripcion
+            )
+        except WebDriverException as error:
+            ultimo_error = error
+            punto = None
+        if isinstance(punto, dict) and "x" in punto and "y" in punto:
+            return punto
+        if time.monotonic() >= fin:
+            break
+        _esperar(0.1, cancel_event)
+    if ultimo_error is not None:
+        raise WebDriverException(
+            f"No se pudo preparar el clic sobre {descripcion}."
+        ) from ultimo_error
+    raise WebDriverException(
+        f"No se encontró un punto visible y clicable para {descripcion}."
+    )
+
+
+def _animar_cursor(
+    driver: webdriver.Chrome,
+    punto: dict,
+    descripcion: str,
+    con_anillo: bool,
+    cancel_event: threading.Event | None = None,
+) -> None:
+    comprobar_cancelacion(cancel_event)
+    driver.execute_async_script(
+        _JS_ANIMAR_CURSOR,
+        punto,
+        descripcion,
+        bool(con_anillo),
+    )
+    comprobar_cancelacion(cancel_event)
+
+
+def _reubicar_cursor(driver: webdriver.Chrome, punto: dict) -> None:
+    try:
+        driver.execute_script(_JS_REUBICAR_CURSOR, punto)
+    except WebDriverException:
+        pass
+
+
+def _clic_con_mouse(
+    driver: webdriver.Chrome,
+    elemento,
+    punto: dict,
+    boton_derecho: bool = False,
+) -> None:
+    """Hace un clic real de WebDriver exactamente en el punto calculado."""
+    dx, dy = _desplazamiento_clic(punto)
+    if boton_derecho:
+        try:
+            ActionChains(driver).move_to_element_with_offset(
+                elemento, dx, dy
+            ).context_click().perform()
+            return
+        except WebDriverException:
+            ActionChains(driver).move_to_element(elemento).context_click().perform()
+            return
+    try:
+        ActionChains(driver).move_to_element_with_offset(
+            elemento, dx, dy
+        ).click().perform()
+    except WebDriverException:
+        try:
+            elemento.click()
+        except WebDriverException:
+            driver.execute_script("arguments[0].click();", elemento)
+
+
 def animar_clic(
     driver: webdriver.Chrome,
     elemento,
     descripcion: str = "elemento",
     cancel_event: threading.Event | None = None,
 ) -> None:
-    """Muestra un cursor visual sobre el elemento antes de hacer clic."""
+    """Muestra el cursor y hace clic en el punto visible correcto del elemento."""
     comprobar_cancelacion(cancel_event)
-    driver.execute_async_script(
-        """
-        const elemento = arguments[0];
-        const descripcion = arguments[1];
-        const finalizar = arguments[arguments.length - 1];
-        elemento.scrollIntoView({block: 'center', inline: 'center'});
-        const rect = elemento.getBoundingClientRect();
-        const x = rect.left + rect.width / 2;
-        const y = rect.top + rect.height / 2;
-
-        let cursor = document.getElementById('cursor-falso-aranda');
-        let anillo = document.getElementById('anillo-clic-aranda');
-        if (!cursor) {
-            cursor = document.createElement('div');
-            cursor.id = 'cursor-falso-aranda';
-            cursor.innerHTML = `
-                <svg width="30" height="38" viewBox="0 0 30 38">
-                    <path d="M3 2 L4 31 L11 24 L17 36 L22 34 L16 22 L27 22 Z"
-                          fill="#000" stroke="#fff" stroke-width="2"
-                          stroke-linejoin="round"/>
-                </svg>`;
-            Object.assign(cursor.style, {
-                position: 'fixed', width: '30px', height: '38px',
-                zIndex: '2147483646', pointerEvents: 'none', opacity: '0',
-                transform: 'translate(-2px, -2px) scale(.9)',
-                transition: 'left .26s ease, top .26s ease, opacity .2s ease, transform .12s ease',
-                filter: 'drop-shadow(1px 2px 2px rgba(0,0,0,.5))'
-            });
-            document.body.appendChild(cursor);
-        }
-        if (!anillo) {
-            anillo = document.createElement('div');
-            anillo.id = 'anillo-clic-aranda';
-            Object.assign(anillo.style, {
-                position: 'fixed', width: '22px', height: '22px',
-                border: '3px solid #f5846f', borderRadius: '50%',
-                zIndex: '2147483645', pointerEvents: 'none', opacity: '0',
-                transform: 'translate(-50%, -50%) scale(.45)',
-                transition: 'transform .28s ease, opacity .28s ease'
-            });
-            document.body.appendChild(anillo);
-        }
-
-        cursor.style.left = `${x}px`;
-        cursor.style.top = `${y}px`;
-        cursor.style.opacity = '1';
-        cursor.style.transform = 'translate(-2px, -2px) scale(.9)';
-        window.setTimeout(() => {
-            cursor.style.transform = 'translate(-2px, -2px) scale(.72)';
-            anillo.style.left = `${x}px`;
-            anillo.style.top = `${y}px`;
-            anillo.style.opacity = '1';
-            anillo.style.transform = 'translate(-50%, -50%) scale(1.5)';
-            window.setTimeout(() => {
-                console.debug(`Clic animado en: ${descripcion}`);
-                finalizar();
-            }, 120);
-        }, 260);
-        """,
-        elemento,
-        descripcion,
+    punto = _resolver_punto_clic(
+        driver, elemento, descripcion, cancel_event=cancel_event
     )
-    comprobar_cancelacion(cancel_event)
+    _animar_cursor(driver, punto, descripcion, True, cancel_event)
+    # El elemento pudo moverse durante la animación (dropdowns, scroll, etc.):
+    # se recalcula el punto antes del clic para no pulsar otra zona.
     try:
-        elemento.click()
+        punto_final = _resolver_punto_clic(
+            driver, elemento, descripcion, espera=0.8, cancel_event=cancel_event
+        )
     except WebDriverException:
-        driver.execute_script("arguments[0].click();", elemento)
+        punto_final = punto
+    if (
+        abs(float(punto_final["x"]) - float(punto["x"])) > 0.5
+        or abs(float(punto_final["y"]) - float(punto["y"])) > 0.5
+    ):
+        _reubicar_cursor(driver, punto_final)
+    _clic_con_mouse(driver, elemento, punto_final)
 
 
 def animar_puntero(
@@ -105,49 +312,14 @@ def animar_puntero(
     elemento,
     descripcion: str = "elemento",
     cancel_event: threading.Event | None = None,
-) -> None:
-    """Mueve el cursor visual al elemento sin generar un clic izquierdo."""
+) -> dict:
+    """Mueve el cursor visual al punto visible del elemento sin hacer clic."""
     comprobar_cancelacion(cancel_event)
-    driver.execute_async_script(
-        """
-        const elemento = arguments[0];
-        const descripcion = arguments[1];
-        const finalizar = arguments[arguments.length - 1];
-        elemento.scrollIntoView({block: 'center', inline: 'center'});
-        const rect = elemento.getBoundingClientRect();
-        const x = rect.left + rect.width / 2;
-        const y = rect.top + rect.height / 2;
-        let cursor = document.getElementById('cursor-falso-aranda');
-        if (!cursor) {
-            cursor = document.createElement('div');
-            cursor.id = 'cursor-falso-aranda';
-            cursor.innerHTML = `
-                <svg width="30" height="38" viewBox="0 0 30 38">
-                    <path d="M3 2 L4 31 L11 24 L17 36 L22 34 L16 22 L27 22 Z"
-                          fill="#000" stroke="#fff" stroke-width="2"
-                          stroke-linejoin="round"/>
-                </svg>`;
-            Object.assign(cursor.style, {
-                position: 'fixed', width: '30px', height: '38px',
-                zIndex: '2147483646', pointerEvents: 'none', opacity: '0',
-                transform: 'translate(-2px, -2px) scale(.9)',
-                transition: 'left .26s ease, top .26s ease, opacity .2s ease',
-                filter: 'drop-shadow(1px 2px 2px rgba(0,0,0,.5))'
-            });
-            document.body.appendChild(cursor);
-        }
-        cursor.style.left = `${x}px`;
-        cursor.style.top = `${y}px`;
-        cursor.style.opacity = '1';
-        window.setTimeout(() => {
-            console.debug(`Cursor preparado para: ${descripcion}`);
-            finalizar();
-        }, 260);
-        """,
-        elemento,
-        descripcion,
+    punto = _resolver_punto_clic(
+        driver, elemento, descripcion, cancel_event=cancel_event
     )
-    comprobar_cancelacion(cancel_event)
+    _animar_cursor(driver, punto, descripcion, False, cancel_event)
+    return punto
 
 
 def _normalizar_texto_opcion(texto: str) -> str:
@@ -174,10 +346,12 @@ def _opcion_corresponde_ci(elemento, ci: str) -> bool:
 
 def cancelar_confirmaciones(
     driver: webdriver.Chrome,
-    timeout: int = 10,
+    timeout: float | None = None,
     cancel_event: threading.Event | None = None,
 ) -> None:
     """Cancela todas las confirmaciones conocidas que aparezcan en secuencia."""
+    if timeout is None:
+        timeout = _segundos_espera("AUTOCASE_ESPERA_ALERTA", 10.0)
     textos_confirmacion = (
         "Desea asociar la solución del caso",
         "¿Desea aplicar el guion del Servicio?",
@@ -223,6 +397,86 @@ def limpiar_datos_sesion(driver: webdriver.Chrome) -> None:
     """Elimina los datos del sitio antes de iniciar una sesión nueva."""
     driver.delete_all_cookies()
     driver.execute_script("window.localStorage.clear(); window.sessionStorage.clear();")
+
+
+_JS_TAMANO_PAGINA_1000 = r"""
+const selects = Array.from(
+    document.querySelectorAll('select[data-role="dropdownlist"]')
+);
+const select = selects.find((candidato) => {
+    const valores = Array.from(candidato.options || []).map((opcion) =>
+        String(opcion.value || opcion.textContent || '').trim()
+    );
+    return valores.includes('1000') &&
+        valores.some((valor) => ['10', '20', '50', '100'].includes(valor));
+});
+if (!select) {
+    return 'sin-control';
+}
+const jq = window.jQuery || window.$;
+let dropdown = null;
+if (jq) {
+    try {
+        dropdown = jq(select).data('kendoDropDownList');
+    } catch (error) {
+        dropdown = null;
+    }
+}
+const contenedor = select.closest('.k-dropdown') || select.parentElement;
+const visible = contenedor ? contenedor.querySelector('.k-input') : null;
+let valor = dropdown ? String(dropdown.value()) : String(select.value || '');
+let texto = visible ? visible.textContent.trim() : '';
+if (valor !== '1000' || (visible && texto !== '1000')) {
+    if (dropdown && typeof dropdown.value === 'function') {
+        dropdown.value('1000');
+        valor = String(dropdown.value());
+        if (valor !== '1000' && typeof dropdown.select === 'function') {
+            const indice = Array.from(select.options).findIndex((opcion) =>
+                String(opcion.value || opcion.textContent || '').trim() === '1000'
+            );
+            if (indice >= 0) {
+                dropdown.select(indice);
+                valor = String(dropdown.value());
+            }
+        }
+    }
+    if (!dropdown || valor !== '1000') {
+        select.value = '1000';
+        select.dispatchEvent(new Event('change', {bubbles: true}));
+        valor = String(select.value || '');
+    }
+    texto = visible ? visible.textContent.trim() : '';
+}
+if (valor === '1000' && (!visible || texto === '1000')) {
+    return 'ok';
+}
+return `visible:${texto};valor:${valor}`;
+"""
+
+
+def configurar_tamano_pagina_1000(
+    driver: webdriver.Chrome,
+    wait: WebDriverWait,
+    cancel_event: threading.Event | None = None,
+) -> bool:
+    """Fija automáticamente el listado de casos en 1000 registros por página."""
+    comprobar_cancelacion(cancel_event)
+
+    def aplicar(browser: webdriver.Chrome) -> str:
+        comprobar_cancelacion(cancel_event)
+        try:
+            resultado = browser.execute_script(_JS_TAMANO_PAGINA_1000)
+        except WebDriverException:
+            return "sin-control"
+        return str(resultado or "sin-control")
+
+    try:
+        wait.until(lambda browser: aplicar(browser) == "ok")
+    except TimeoutException:
+        print("Aviso: no se pudo fijar el listado en 1000 casos por página.")
+        return False
+    print("Listado configurado para mostrar 1000 casos por página.")
+    return True
 
 
 def abrir_modulo(
@@ -274,6 +528,18 @@ def abrir_modulo(
             ventanas_nuevas = set(driver.window_handles) - ventanas_antes
             if ventanas_nuevas:
                 driver.switch_to.window(next(iter(ventanas_nuevas)))
+            try:
+                WebDriverWait(driver, 10).until(
+                    lambda browser: browser.execute_script(
+                        "return document.readyState"
+                    )
+                    == "complete"
+                )
+            except TimeoutException:
+                pass
+            configurar_tamano_pagina_1000(
+                driver, WebDriverWait(driver, 15), cancel_event
+            )
             print(f"Módulo de {tipo_caso.lower()} seleccionado.")
             comprobar_cancelacion(cancel_event)
             return
@@ -377,7 +643,7 @@ def seleccionar_opcion_kendo(
             """,
             control,
         )
-    time.sleep(0.6)
+    _esperar(_segundos_espera("AUTOCASE_ESPERA_OPCION", 0.6), cancel_event)
 
     def encontrar_opcion(browser: webdriver.Chrome):
         opciones = [
@@ -440,7 +706,7 @@ def abrir_pestana_campos_extendidos(
         animar_clic(driver, pestaña, "pestaña de campos extendidos", cancel_event)
     except WebDriverException:
         driver.execute_script("arguments[0].click();", pestaña)
-    time.sleep(0.8)
+    _esperar(_segundos_espera("AUTOCASE_ESPERA_PESTANA", 0.8), cancel_event)
     print("Pestaña de campos extendidos seleccionada.")
 
 
@@ -496,7 +762,7 @@ def guardar_y_salir_caso_hijo(
         EC.presence_of_element_located((By.CSS_SELECTOR, ".toolbar-item-save"))
     )
     animar_clic(driver, boton_guardar, "guardar caso hijo", cancel_event)
-    time.sleep(10)
+    _esperar(_segundos_espera("AUTOCASE_ESPERA_GUARDADO", 10.0), cancel_event)
 
     def caso_registrado(browser: webdriver.Chrome) -> bool:
         return bool(
@@ -515,7 +781,7 @@ def guardar_y_salir_caso_hijo(
     wait_registro = WebDriverWait(driver, 30)
     wait_registro.until(caso_registrado)
     comprobar_cancelacion(cancel_event)
-    time.sleep(5)
+    _esperar(_segundos_espera("AUTOCASE_ESPERA_SALIDA", 5.0), cancel_event)
 
     ventana_formulario = driver.current_window_handle
     boton_salir = wait_registro.until(
@@ -571,8 +837,13 @@ def abrir_formulario_caso_hijo(
         )
     )
     comprobar_cancelacion(cancel_event)
-    animar_puntero(driver, celda_caso, f"clic derecho en caso padre {caso_id_buscado}", cancel_event)
-    ActionChains(driver).move_to_element(celda_caso).context_click().perform()
+    punto_caso = animar_puntero(
+        driver,
+        celda_caso,
+        f"clic derecho en caso padre {caso_id_buscado}",
+        cancel_event,
+    )
+    _clic_con_mouse(driver, celda_caso, punto_caso, boton_derecho=True)
     ventanas_antes = set(driver.window_handles)
     seleccionar_crear_caso_hijo(driver, wait, tipo_caso, cancel_event)
     try:
@@ -732,23 +1003,37 @@ def completar_formulario_caso_hijo(
     )
 
 
+def _xpath_literal(texto: str) -> str:
+    """Convierte texto en un literal XPath seguro, incluso con comillas."""
+    if "'" not in texto:
+        return f"'{texto}'"
+    if '"' not in texto:
+        return f'"{texto}"'
+    partes = texto.split("'")
+    return "concat(" + ", \"'\", ".join(f"'{parte}'" for parte in partes) + ")"
+
+
 def xpath_fila_caso(identificador: str) -> str:
+    identificador = str(identificador).strip()
+    literal = _xpath_literal(identificador)
     if identificador.isdigit():
-        return f"//tr[.//td[normalize-space(.) = '{identificador}']]"
+        return f"//tr[.//td[normalize-space(.) = {literal}]]"
     return (
         f"//tr[.//td[contains(translate(normalize-space(.), ' ', ''), "
-        f"'{identificador}')]]"
+        f"{literal})]]"
     )
 
 
 def xpath_celda_caso(identificador: str) -> str:
+    identificador = str(identificador).strip()
+    literal = _xpath_literal(identificador)
     if identificador.isdigit():
         return (
             f"{xpath_fila_caso(identificador)}//td[normalize-space(.) = "
-            f"'{identificador}']//a[normalize-space(.) = '{identificador}']"
+            f"{literal}]//a[normalize-space(.) = {literal}]"
         )
     return (
         f"{xpath_fila_caso(identificador)}//td[contains("
-        f"translate(normalize-space(.), ' ', ''), '{identificador}')]//a[contains("
-        f"translate(normalize-space(.), ' ', ''), '{identificador}')]"
+        f"translate(normalize-space(.), ' ', ''), {literal})]//a[contains("
+        f"translate(normalize-space(.), ' ', ''), {literal})]"
     )

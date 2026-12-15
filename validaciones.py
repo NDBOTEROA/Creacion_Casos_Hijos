@@ -52,12 +52,20 @@ def validar_lote(
     return errores
 
 
+def _clave_duplicado(ci: str, asunto: str) -> tuple[str, str]:
+    """Normaliza espacios y mayúsculas para comparar registros del lote."""
+    return (
+        " ".join(str(ci).split()).casefold(),
+        " ".join(str(asunto).split()).casefold(),
+    )
+
+
 def buscar_duplicados(detalles: Sequence[tuple[str, str]]) -> list[tuple[int, int]]:
     """Encuentra filas con el mismo CI y asunto (sin distinguir mayúsculas)."""
     primeras: dict[tuple[str, str], int] = {}
     duplicados: list[tuple[int, int]] = []
     for indice, (ci, asunto) in enumerate(detalles, start=1):
-        clave = (str(ci).strip().casefold(), str(asunto).strip().casefold())
+        clave = _clave_duplicado(ci, asunto)
         if clave in primeras:
             duplicados.append((primeras[clave], indice))
         else:

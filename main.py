@@ -3,8 +3,10 @@ import shutil
 import sys
 import tempfile
 import threading
+import time
 import traceback
 from datetime import datetime
+from pathlib import Path
 from typing import Callable
 
 from selenium import webdriver
@@ -13,9 +15,8 @@ from selenium.webdriver.chrome.options import Options
 from selenium.common.exceptions import TimeoutException, WebDriverException
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
-from selenium.webdriver.common.action_chains import ActionChains
 
-from recursos import configurar_salida_consola, ruta_datos, ruta_recurso
+from recursos import VERSION, configurar_salida_consola, ruta_datos, ruta_recurso
 from ui import seleccionar_caso_padre
 from windows_credentials import solicitar_y_validar_credenciales
 from registro_ejecucion import iniciar_registro_ejecucion
@@ -29,7 +30,6 @@ from browser import (
     animar_clic,
     AutomatizacionCancelada,
     comprobar_cancelacion,
-    seleccionar_crear_caso_hijo,
     volver_a_ventana_lista,
     xpath_celda_caso,
     xpath_fila_caso,
@@ -57,16 +57,37 @@ def crear_driver() -> tuple[webdriver.Chrome, str]:
     opciones = Options()
     opciones.add_argument(f"--user-data-dir={perfil_temporal}")
     opciones.add_argument("--no-first-run")
+    opciones.add_argument("--no-default-browser-check")
     opciones.add_argument("--disable-extensions")
     opciones.add_argument("--disable-default-apps")
+    opciones.add_argument("--disable-notifications")
+    opciones.add_argument("--disable-search-engine-choice-screen")
     opciones.add_experimental_option("excludeSwitches", ["enable-automation"])
-    opciones.add_experimental_option("useAutomationExtension", True)
+    opciones.add_experimental_option("useAutomationExtension", False)
     try:
         driver = webdriver.Chrome(options=opciones)
-    except Exception:
+    except Exception as error:
         shutil.rmtree(perfil_temporal, ignore_errors=True)
+        if isinstance(error, WebDriverException):
+            raise RuntimeError(
+                "No se pudo iniciar Google Chrome. Verifica que esté instalado y "
+                "actualizado, y que el equipo tenga conexión para preparar el "
+                "controlador del navegador."
+            ) from error
         raise
     return driver, perfil_temporal
+
+
+def _calcular_exito(resumen: dict[str, object]) -> bool:
+    """Indica si el lote terminó con todos los registros completados."""
+    return (
+        int(resumen.get("total", 0) or 0) > 0
+        and resumen.get("completados") == resumen.get("total")
+        and resumen.get("fallidos", 0) == 0
+        and resumen.get("cancelados", 0) == 0
+        and resumen.get("pendientes", 0) == 0
+        and "error" not in resumen
+    )
 
 
 def automatizar_caso_hijo(
@@ -88,6 +109,7 @@ def automatizar_caso_hijo(
     usuario, password = credenciales
     registro = iniciar_registro_ejecucion()
     logger = registro.logger
+    inicio_lote = time.monotonic()
     driver: webdriver.Chrome | None = None
     perfil_temporal: str | None = None
     estados = ["pendiente"] * len(detalles)
@@ -149,7 +171,6 @@ def automatizar_caso_hijo(
         abrir_modulo(driver, tipo_caso, cancel_event)
         ventana_lista = driver.current_window_handle
 
-        todos_exitosos = True
         for indice, (ci, asunto) in enumerate(detalles):
             try:
                 comprobar_cancelacion(cancel_event)
@@ -171,12 +192,10 @@ def automatizar_caso_hijo(
                 notificar_estado(indice, "completado")
             except AutomatizacionCancelada:
                 logger.info("Automatización cancelada durante la fila %s.", indice + 1)
-                todos_exitosos = False
                 resumen["cancelada_por_usuario"] = True
                 notificar_estado(indice, "cancelado")
                 break
-            except (TimeoutException, WebDriverException, RuntimeError) as error:
-                todos_exitosos = False
+            except (TimeoutException, WebDriverException, RuntimeError):
                 print(f"Falló el caso hijo {indice + 1}.")
                 traceback.print_exc()
                 logger.exception("Falló la fila %s.", indice + 1)
@@ -184,9 +203,10 @@ def automatizar_caso_hijo(
                     f"fila_{indice + 1}_{datetime.now():%Y%m%d_%H%M%S}.png"
                 )
                 try:
+                    CAPTURE_DIR.mkdir(parents=True, exist_ok=True)
                     driver.save_screenshot(str(captura))
                     logger.info("Captura de fallo guardada en %s.", captura)
-                except WebDriverException:
+                except (WebDriverException, OSError):
                     logger.exception("No se pudo guardar captura de la fila %s.", indice + 1)
                 notificar_estado(indice, "fallido")
                 informar_progreso("Intentando recuperar la sesión de Aranda")
@@ -208,7 +228,6 @@ def automatizar_caso_hijo(
                 except AutomatizacionCancelada:
                     break
                 except (TimeoutException, WebDriverException, RuntimeError):
-                    todos_exitosos = False
                     resumen["error"] = (
                         "No se pudo recuperar la sesión de Aranda ni confirmar "
                         "el caso padre en el listado."
@@ -223,14 +242,7 @@ def automatizar_caso_hijo(
                     break
 
         actualizar_resumen()
-        todos_exitosos = (
-            resumen["completados"] == resumen["total"]
-            and resumen["fallidos"] == 0
-            and resumen["cancelados"] == 0
-            and resumen["pendientes"] == 0
-            and "error" not in resumen
-        )
-        if todos_exitosos:
+        if _calcular_exito(resumen):
             print("Todos los registros se crearon. Cerrando el navegador...")
 
     except AutomatizacionCancelada:
@@ -262,21 +274,17 @@ def automatizar_caso_hijo(
                 if estado == "procesando":
                     notificar_estado(indice, "pendiente")
             actualizar_resumen()
-            todos_exitosos = (
-                resumen["completados"] == resumen["total"]
-                and resumen["fallidos"] == 0
-                and resumen["cancelados"] == 0
-                and resumen["pendientes"] == 0
-                and "error" not in resumen
-            )
+            resumen["duracion_segundos"] = round(time.monotonic() - inicio_lote, 1)
+            todos_exitosos = _calcular_exito(resumen)
             logger.info(
                 "Resumen: total=%s, completados=%s, fallidos=%s, "
-                "cancelados=%s, pendientes=%s.",
+                "cancelados=%s, pendientes=%s, duración=%.1fs.",
                 resumen["total"],
                 resumen["completados"],
                 resumen["fallidos"],
                 resumen["cancelados"],
                 resumen["pendientes"],
+                resumen["duracion_segundos"],
             )
             try:
                 registro.guardar_resumen(resumen, caso_id_buscado, tipo_caso)
@@ -394,6 +402,7 @@ def autoprueba() -> int:
 
     lineas: list[str] = [
         f"Autoprueba {datetime.now():%Y-%m-%d %H:%M:%S}",
+        f"Versión: {VERSION}",
         f"Empaquetado: {esta_empaquetado()}",
         f"Carpeta de datos: {directorio_datos()}",
     ]
@@ -421,13 +430,26 @@ def autoprueba() -> int:
             lambda imagen=imagen: str(Image.open(ruta_recurso("images", imagen)).size),
         )
 
-    _ruta_sm = ruta_recurso(
-        "selenium", "webdriver", "common", "windows", "selenium-manager.exe"
-    )
+    def _ruta_selenium_manager() -> Path:
+        ruta_empaquetada = ruta_recurso(
+            "selenium", "webdriver", "common", "windows", "selenium-manager.exe"
+        )
+        if ruta_empaquetada.exists():
+            return ruta_empaquetada
+        import selenium
+
+        return (
+            Path(selenium.__file__).parent
+            / "webdriver"
+            / "common"
+            / "windows"
+            / "selenium-manager.exe"
+        )
+
     comprobar(
         "selenium-manager",
         lambda: subprocess.run(
-            [str(_ruta_sm), "--version"],
+            [str(_ruta_selenium_manager()), "--version"],
             capture_output=True,
             text=True,
             timeout=30,
@@ -457,6 +479,30 @@ def autoprueba() -> int:
             registro.cerrar()
 
     comprobar("escritura de logs", probar_registro)
+
+    def probar_plantilla_excel() -> str:
+        from openpyxl import load_workbook
+
+        from excel_io import crear_plantilla, leer_casos_desde_excel
+
+        with tempfile.TemporaryDirectory(prefix="autocase_autoprueba_") as temporal:
+            ruta = Path(temporal) / "plantilla.xlsx"
+            crear_plantilla(ruta)
+            libro = load_workbook(ruta)
+            try:
+                hoja = libro["Datos"]
+                hoja["A4"] = "74022"
+                hoja["B4"] = "Asunto de autoprueba"
+                libro.save(ruta)
+            finally:
+                libro.close()
+            caso_padre, casos = leer_casos_desde_excel(ruta)
+            esperado = [("74022", "Asunto de autoprueba")]
+            if caso_padre or casos != esperado:
+                raise ValueError(f"Lectura inesperada: {caso_padre!r}, {casos!r}")
+            return f"plantilla creada y leída ({len(casos)} registro)"
+
+    comprobar("plantilla Excel", probar_plantilla_excel)
 
     lineas.append("RESULTADO: " + ("OK" if fallos == 0 else f"{fallos} falla(s)"))
     informe = "\n".join(lineas)

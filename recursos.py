@@ -4,7 +4,7 @@ PyInstaller descomprime los archivos empaquetados en una carpeta temporal
 (`sys._MEIPASS`) y deja el ejecutable en otra ruta distinta. Por eso se separan
 dos conceptos:
 
-- Recursos de solo lectura (imágenes, chromedriver): viajan dentro del .exe.
+- Recursos de solo lectura (imágenes, selenium-manager): viajan dentro del .exe.
 - Datos que la aplicación escribe (logs, capturas, resúmenes): deben quedar en
   una carpeta estable junto al ejecutable, o en `%LOCALAPPDATA%` si esa carpeta
   no permite escritura.
@@ -17,6 +17,14 @@ import sys
 from pathlib import Path
 
 NOMBRE_APP = "AutoCase"
+VERSION = "1.1.1"
+AUTOR = "Nilson Daniel Botero Alzate"
+DESCRIPCION_APP = (
+    "AutoCase automatiza la creación de casos hijos en Aranda a partir de un "
+    "caso padre y una lista de registros ingresada manualmente o desde Excel. "
+    "Incluye validación de datos, control de progreso y reintentos de filas "
+    "fallidas o pendientes."
+)
 
 _directorio_datos: Path | None = None
 

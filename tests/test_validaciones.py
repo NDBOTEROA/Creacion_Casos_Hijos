@@ -54,6 +54,20 @@ class DuplicadosTests(unittest.TestCase):
         )
         self.assertEqual(describir_duplicados([("1", "A")]), "")
 
+    def test_detecta_duplicados_con_espacios_internos_repetidos(self):
+        detalles = [
+            ("74022", "Error   de acceso"),
+            ("74022", " Error de acceso "),
+        ]
+
+        self.assertEqual(buscar_duplicados(detalles), [(1, 2)])
+
+    def test_identificadores_de_caso_validos_e_invalidos(self):
+        self.assertEqual(normalizar_identificador_caso("123456"), "123456")
+        self.assertEqual(normalizar_identificador_caso("im-2025-2-99"), "IM-2025-2-99")
+        for invalido in ("", "abc", "RF-2024-1", "RF-2024-1-123-4", None):
+            self.assertIsNone(normalizar_identificador_caso(invalido))
+
 
 if __name__ == "__main__":
     unittest.main()

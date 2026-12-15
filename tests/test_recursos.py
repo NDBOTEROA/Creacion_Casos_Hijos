@@ -16,7 +16,8 @@ class RutaRecursoTests(unittest.TestCase):
     def test_en_desarrollo_usa_la_carpeta_del_proyecto(self):
         esperada = Path(recursos.__file__).resolve().parent
         self.assertEqual(recursos.ruta_recurso("images", "logo.jpg"), esperada / "images" / "logo.jpg")
-        self.assertTrue(recursos.ruta_recurso("chromedriver.exe").exists())
+        self.assertTrue(recursos.ruta_recurso("images", "logo.jpg").exists())
+        self.assertTrue(recursos.ruta_recurso("images", "icon.ico").exists())
 
     def test_empaquetado_usa_la_carpeta_temporal_de_pyinstaller(self):
         sys._MEIPASS = r"C:\temp\_MEI123"
