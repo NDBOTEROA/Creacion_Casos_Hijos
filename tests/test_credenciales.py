@@ -1,3 +1,5 @@
+import sys
+import types
 import unittest
 from unittest.mock import patch
 
@@ -39,25 +41,30 @@ class PlataformaLinuxTests(unittest.TestCase):
     def test_selecciona_modulo_de_credenciales_por_sistema(self):
         import credenciales
 
+        def modulo_falso(nombre):
+            modulo = types.ModuleType(nombre)
+            llamadas = []
+            modulo.solicitar_y_validar_credenciales = lambda *a, **k: (
+                llamadas.append((a, k)) or ("u", "p")
+            )
+            modulo.llamadas = llamadas
+            return modulo
+
         with patch.object(credenciales.os, "name", "nt"):
-            with patch(
-                "windows_credentials.solicitar_y_validar_credenciales",
-                return_value=("u", "p"),
-            ) as windows:
+            windows = modulo_falso("windows_credentials")
+            with patch.dict(sys.modules, {"windows_credentials": windows}):
                 self.assertEqual(
                     credenciales.solicitar_y_validar_credenciales(), ("u", "p")
                 )
-                windows.assert_called_once()
+            self.assertEqual(len(windows.llamadas), 1)
 
         with patch.object(credenciales.os, "name", "posix"):
-            with patch(
-                "linux_credentials.solicitar_y_validar_credenciales",
-                return_value=("u", "p"),
-            ) as linux:
+            linux = modulo_falso("linux_credentials")
+            with patch.dict(sys.modules, {"linux_credentials": linux}):
                 self.assertEqual(
                     credenciales.solicitar_y_validar_credenciales(), ("u", "p")
                 )
-                linux.assert_called_once()
+            self.assertEqual(len(linux.llamadas), 1)
 
 
 if __name__ == "__main__":
