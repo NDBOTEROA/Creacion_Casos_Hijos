@@ -4,7 +4,7 @@ Aplicación de escritorio para crear casos hijos de forma secuencial en Aranda.
 La interfaz (Tkinter) recibe el caso padre y la lista de registros; el navegador
 hace el resto y se cierra automáticamente al finalizar cada lote.
 
-**Versión 1.0.2** — descarga `AutoCase.exe` desde
+**Versión 1.0.3** — descarga `AutoCase.exe` desde
 [Releases](https://github.com/NDBOTEROA/Creacion_Casos_Hijos/releases/latest).
 
 ---
