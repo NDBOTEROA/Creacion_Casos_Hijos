@@ -4,55 +4,27 @@ Aplicación de escritorio para crear casos hijos de forma secuencial en Aranda.
 La interfaz (Tkinter) recibe el caso padre y la lista de registros; el navegador
 hace el resto y se cierra automáticamente al finalizar cada lote.
 
-**Versión 1.0.1** — descarga `AutoCase.exe` desde
+**Versión 1.0.2** — descarga `AutoCase.exe` desde
 [Releases](https://github.com/NDBOTEROA/Creacion_Casos_Hijos/releases/latest).
-Es un único archivo: no requiere instalar Python ni copiar el `chromedriver`.
 
 ---
 
 ## 1. Requisitos previos
 
-Instala esto **antes** de ejecutar el programa:
+| Requisito | Notas |
+|---|---|
+| **Google Chrome** (actualizado) | La aplicación lo maneja automáticamente. Si Chrome no está instalado, el programa no puede abrir el navegador. |
+| **Red institucional o VPN** | Necesaria para validar las credenciales contra el dominio y acceder a Aranda. |
+| **Cuenta del dominio con acceso a Aranda** | Se pide al iniciar la aplicación. |
+| **Python 3.11 o superior** *(solo para ejecutar desde el código fuente)* | https://www.python.org/downloads/windows/ — marca *Add python.exe to PATH* al instalar. |
 
-| Requisito | Versión | Cómo obtenerlo |
-|---|---|---|
-| Google Chrome | **157 o superior** | https://www.google.com/chrome/ |
-| Python *(solo para ejecutar desde el código fuente)* | 3.11 o superior | https://www.python.org/downloads/windows/ (marca *Add python.exe to PATH*) |
-
-Además necesitas:
-
-- Estar en la **red institucional o conectado a la VPN** (la validación de
-  credenciales consulta el dominio).
-- Una **cuenta del dominio con acceso a Aranda**.
-
-### Verificar la versión de Chrome
-
-Abre Chrome → `⋮` → **Ayuda** → **Información de Google Chrome**, o pega
-`chrome://settings/help` en la barra de direcciones. Debe decir **157** o más.
-
-### Verificar que Python quedó instalado
-
-```powershell
-py --version
-```
-
-### Si Chrome se actualiza a una versión mayor
-
-`chromedriver.exe` debe tener la **misma versión mayor** que Chrome. Si Chrome
-pasa a 158 y el programa deja de abrir el navegador, descarga el driver nuevo de
-https://googlechromelabs.github.io/chrome-for-testing/ y reemplaza el
-`chromedriver.exe` de esta carpeta. En el ejecutable el driver va incluido: hay
-que publicar una versión nueva con el driver actualizado.
-
----
 
 ## 2. Uso del ejecutable (recomendado)
 
 1. Descarga `AutoCase.exe` del release más reciente.
 2. Guárdalo en una carpeta donde tengas permisos de escritura (por ejemplo
-   `Documentos\CasosHijos`); allí se crearán `logs\` y las capturas. Si la
-   carpeta es de solo lectura, los registros van a
-   `%LOCALAPPDATA%\AutoCase`.
+   `Documentos\CasosHijos`); allí se crearán `logs\` y las capturas de error.
+   Si la carpeta no permite escritura, los registros van a `%LOCALAPPDATA%\AutoCase`.
 3. Haz doble clic. La primera vez Windows SmartScreen puede advertir que el
    archivo no está firmado: **Más información → Ejecutar de todas formas**.
 4. Para comprobar la instalación sin abrir Aranda:
@@ -61,7 +33,7 @@ que publicar una versión nueva con el driver actualizado.
 .\AutoCase.exe --autoprueba
 ```
 
-Escribe `logs\autoprueba.log` con el estado de las imágenes, el chromedriver,
+Escribe `logs\autoprueba.log` con el estado de las imágenes, el selenium-manager,
 la interfaz y la escritura de registros; termina con `RESULTADO: OK`.
 
 ---
@@ -77,11 +49,13 @@ python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 ```
 
-Eso instala las tres dependencias del programa:
+Dependencias instaladas:
 
-- `selenium` — maneja Chrome.
-- `openpyxl` — lee y genera la plantilla de Excel.
-- `Pillow` — carga el logo y las animaciones de la interfaz.
+| Paquete | Para qué sirve |
+|---|---|
+| `selenium` | Controla Chrome. Incluye Selenium Manager para gestionar ChromeDriver automáticamente. |
+| `openpyxl` | Lee y genera la plantilla de Excel. |
+| `Pillow` | Carga el logo y las animaciones de la interfaz. |
 
 > Si PowerShell bloquea el script de activación, ejecuta una sola vez:
 > `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`
@@ -99,21 +73,19 @@ python main.py
 
 ## 5. Inicio de sesión institucional
 
-La aplicación **no usa `Credenciales.env` ni variables de entorno**. Al abrirla
-aparece el **diálogo de credenciales nativo de Windows**
-(`CredUIPromptForWindowsCredentials`), el mismo que usa el sistema operativo:
-no es un formulario propio de la aplicación.
+Al abrirla aparece el **diálogo de credenciales nativo de Windows**
+(`CredUIPromptForWindowsCredentials`):
 
-- El diálogo precarga el usuario con el que se inició sesión en el equipo.
-- Las credenciales se validan contra el dominio con la API nativa de Windows
+- Precarga el usuario con el que se inició sesión en el equipo.
+- Valida las credenciales contra el dominio con la API nativa de Windows
   (`LogonUserW`). Si no son válidas, la interfaz no se abre.
 - **No requiere permisos de administrador.**
-- Solo viven en memoria durante la ejecución: no se guardan en disco, en el
-  Registro ni en el Administrador de credenciales.
-- Las mismas credenciales validadas se usan para entrar a Aranda.
-- Los intentos rechazados se limitan a 3 para no activar políticas de bloqueo.
+- Las credenciales solo viven en memoria durante la ejecución: no se guardan en
+  disco, en el Registro ni en el Administrador de credenciales.
+- Las mismas credenciales se usan para entrar a Aranda.
+- Los intentos rechazados se limitan a 3 para no activar políticas de bloqueo de cuenta.
 - Los errores (dominio no disponible, cuenta bloqueada, contraseña expirada) se
-  informan con cuadros de diálogo nativos de Windows.
+  muestran con cuadros de diálogo nativos de Windows.
 
 Si el equipo no está en la red institucional ni en la VPN, la validación no
 podrá contactar el dominio y se mostrará un mensaje indicándolo.
@@ -137,67 +109,72 @@ En la hoja **Datos**:
 | **A4** en adelante | CI o activo, uno por fila (máx. 6 caracteres). |
 | **B4** en adelante | Asunto del caso hijo (máx. 130 caracteres). |
 
-El **tipo de caso** (Requerimiento o Incidente) se sigue eligiendo en la
-aplicación, no en el Excel. Si el caso padre del archivo tiene un formato que no
-se reconoce, se carga igual en la casilla y la aplicación avisa para que lo
-corrijas antes de continuar. Las plantillas viejas (sin la celda de caso padre)
-se siguen cargando sin problema.
+El **tipo de caso** (Requerimiento o Incidente) se elige en la aplicación, no en
+el Excel. Las plantillas viejas (sin la celda de caso padre) se siguen cargando
+sin problema.
 
-Mientras corre:
+### Mientras corre
 
-- Cada fila muestra su estado y el panel superior indica procesados, completados,
+- Cada fila muestra su estado; el panel superior indica procesados, completados,
   fallidos, pendientes, tiempo transcurrido y última acción.
-- El botón **Cancelar** solicita la detención; la operación web en curso
-  termina antes de parar.
-- Si se detectan registros con el mismo CI y asunto, puedes continuar igualmente
-  o cancelar la carga antes de iniciar Chrome.
+- El botón **Cancelar** solicita la detención; la operación web en curso termina
+  antes de parar.
+- Si hay registros con el mismo CI y asunto, puedes continuar igualmente o
+  cancelar antes de iniciar Chrome.
 
-Al terminar:
+### Al terminar
 
-- Si **todos** los registros se crearon, aparece la tarjeta **¡Todo listo!** con
-  el conteo y **el navegador se cierra automáticamente**.
-- Si alguno falló, aparece **Terminó con novedades** con el resumen separado por
-  completados, fallidos, cancelados y pendientes. El navegador se cierra
-  automáticamente; **Reintentar fallidos** vuelve a intentar solo esas filas.
+- **Todos exitosos** → tarjeta **¡Todo listo!** con el conteo; el navegador se
+  cierra automáticamente.
+- **Con novedades** → **Terminó con novedades** con el resumen separado por
+  completados, fallidos, cancelados y pendientes. El botón **Reintentar fallidos**
+  vuelve a intentar solo esas filas.
 
 ---
 
 ## 7. Logs y capturas
 
-- Log y resumen JSON por ejecución: `logs/ejecuciones/ejecucion_<fecha>.log` y
-  `logs/ejecuciones/ejecucion_<fecha>.json`.
-- Capturas de pantalla de las filas que fallaron: `logs/captures/`, nombradas
-  con el número de fila y la fecha.
-- El resumen JSON guarda conteos, caso padre y tipo, pero no credenciales ni
-  valores de CI/asunto.
-- El modo normal no requiere una terminal para finalizar. Para depuración local,
-  `ARANDA_MODO_DIAGNOSTICO=1` permite revisar Chrome antes de cerrarlo tras un error.
-- En el ejecutable (sin consola) todo lo que iría a la terminal queda en
-  `logs/consola.log`, y un fallo al arrancar se muestra en un aviso y se guarda
-  en `logs/error_inicio.log`.
-- La carpeta base de `logs/` es la del ejecutable (o la del proyecto al correr
-  desde el código) y, si no permite escritura, `%LOCALAPPDATA%\AutoCase`.
+| Archivo | Contenido |
+|---|---|
+| `logs/ejecuciones/ejecucion_<fecha>.log` | Log detallado de la ejecución. |
+| `logs/ejecuciones/ejecucion_<fecha>.json` | Resumen con conteos, caso padre y tipo (sin credenciales ni valores de CI/asunto). |
+| `logs/captures/fila_<n>_<fecha>.png` | Captura de pantalla de cada fila que falló. |
+| `logs/consola.log` | En el ejecutable (sin consola), todo lo que iría a la terminal. |
+| `logs/error_inicio.log` | Fallo al arrancar el programa. |
+
+La carpeta base de `logs/` es la del ejecutable (o la del proyecto al correr
+desde el código) y, si no permite escritura, `%LOCALAPPDATA%\AutoCase`.
+
+**Modo diagnóstico:** `ARANDA_MODO_DIAGNOSTICO=1` mantiene Chrome abierto tras
+un error para poder inspeccionar el estado del navegador antes de cerrar.
 
 ---
 
 ## 8. Generar el ejecutable
 
+Instala PyInstaller en el entorno del proyecto y compila:
+
 ```powershell
 python -m pip install pyinstaller
-python -m PyInstaller --noconfirm --clean main.spec
+python -m PyInstaller --noconfirm main.spec
 ```
 
-El resultado es `dist\AutoCase.exe`, un archivo único que incluye
-Python, las dependencias, las imágenes de `images/` y `chromedriver.exe`.
-`main.spec` define el ícono (`images/icon.ico`) y `version_info.txt` la versión
-que Windows muestra en las propiedades del archivo.
+El resultado es `dist\AutoCase.exe`, un archivo único que incluye Python, las
+dependencias, las imágenes de `images/`, y `selenium-manager.exe` (que gestiona
+ChromeDriver en tiempo de ejecución). `main.spec` define el ícono
+(`images/icon.ico`) y `version_info.txt` la versión que Windows muestra en las
+propiedades del archivo.
 
-Antes de publicar una versión nueva:
+Antes de publicar una versión nueva, ejecuta las pruebas y la autoprueba:
 
 ```powershell
 python -m unittest discover -s tests
 .\dist\AutoCase.exe --autoprueba
 ```
 
-Luego se etiqueta el commit (`git tag -a v1.0.1`) y se adjunta el `.exe` al
-release correspondiente en GitHub.
+Luego etiqueta el commit y adjunta el `.exe` al release en GitHub:
+
+```powershell
+git tag -a v1.0.2 -m "v1.0.2"
+git push origin v1.0.2
+```
