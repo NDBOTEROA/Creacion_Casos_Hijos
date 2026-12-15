@@ -386,29 +386,44 @@ def main():
         credenciales.clear()
 
 
+def _candidatos_selenium_manager() -> list[tuple[str, str]]:
+    """Carpetas posibles de selenium-manager según plataforma y versión."""
+    if sys.platform.startswith("win"):
+        return [("windows", "selenium-manager.exe")]
+    if sys.platform == "darwin":
+        return [("macos", "selenium-manager"), ("mac", "selenium-manager")]
+    import platform
+
+    maquina = platform.machine().lower()
+    moderna = (
+        "linux-arm64"
+        if maquina in ("aarch64", "arm64")
+        else "linux-x86_64"
+    )
+    return [(moderna, "selenium-manager"), ("linux", "selenium-manager")]
+
+
 def _carpeta_selenium_manager() -> tuple[str, str]:
     """Devuelve (carpeta de plataforma, nombre) del selenium-manager empaquetado."""
-    if sys.platform.startswith("win"):
-        return "windows", "selenium-manager.exe"
-    if sys.platform == "darwin":
-        return "mac", "selenium-manager"
-    return "linux", "selenium-manager"
+    return _candidatos_selenium_manager()[0]
 
 
 def _ruta_selenium_manager() -> Path:
-    carpeta, nombre = _carpeta_selenium_manager()
-    ruta_empaquetada = ruta_recurso("selenium", "webdriver", "common", carpeta, nombre)
-    if ruta_empaquetada.exists():
-        return ruta_empaquetada
     import selenium
 
-    return (
-        Path(selenium.__file__).parent
-        / "webdriver"
-        / "common"
-        / carpeta
-        / nombre
-    )
+    candidatos = _candidatos_selenium_manager()
+    base_empaquetada = ruta_recurso("selenium", "webdriver", "common")
+    for carpeta, nombre in candidatos:
+        ruta = base_empaquetada / carpeta / nombre
+        if ruta.exists():
+            return ruta
+    base_instalada = Path(selenium.__file__).parent / "webdriver" / "common"
+    for carpeta, nombre in candidatos:
+        ruta = base_instalada / carpeta / nombre
+        if ruta.exists():
+            return ruta
+    carpeta, nombre = candidatos[0]
+    return base_instalada / carpeta / nombre
 
 
 def _mostrar_error_critico(titulo: str, mensaje: str) -> None:

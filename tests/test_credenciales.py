@@ -28,14 +28,20 @@ class PlataformaLinuxTests(unittest.TestCase):
                 ("windows", "selenium-manager.exe"),
             )
         with patch.object(main.sys, "platform", "linux"):
-            self.assertEqual(
-                main._carpeta_selenium_manager(),
-                ("linux", "selenium-manager"),
-            )
+            with patch("platform.machine", return_value="x86_64"):
+                self.assertEqual(
+                    main._carpeta_selenium_manager(),
+                    ("linux-x86_64", "selenium-manager"),
+                )
+            with patch("platform.machine", return_value="aarch64"):
+                self.assertEqual(
+                    main._carpeta_selenium_manager(),
+                    ("linux-arm64", "selenium-manager"),
+                )
         with patch.object(main.sys, "platform", "darwin"):
             self.assertEqual(
                 main._carpeta_selenium_manager(),
-                ("mac", "selenium-manager"),
+                ("macos", "selenium-manager"),
             )
 
     def test_selecciona_modulo_de_credenciales_por_sistema(self):

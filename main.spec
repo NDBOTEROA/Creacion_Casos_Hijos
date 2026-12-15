@@ -5,6 +5,7 @@ Se incluyen las imágenes de la interfaz y selenium-manager de la plataforma
 actual, que descarga y actualiza el controlador del navegador automáticamente.
 """
 
+import platform
 import sys
 from pathlib import Path
 
@@ -13,16 +14,23 @@ import selenium
 RAIZ = Path(SPECPATH)
 
 if sys.platform.startswith("win"):
-    CARPETA_SM, NOMBRE_SM = "windows", "selenium-manager.exe"
+    _CANDIDATOS_SM = [("windows", "selenium-manager.exe")]
 elif sys.platform == "darwin":
-    CARPETA_SM, NOMBRE_SM = "mac", "selenium-manager"
+    _CANDIDATOS_SM = [("macos", "selenium-manager"), ("mac", "selenium-manager")]
 else:
-    CARPETA_SM, NOMBRE_SM = "linux", "selenium-manager"
+    _MAQUINA = platform.machine().lower()
+    _MODERNA = "linux-arm64" if _MAQUINA in ("aarch64", "arm64") else "linux-x86_64"
+    _CANDIDATOS_SM = [
+        (_MODERNA, "selenium-manager"),
+        ("linux", "selenium-manager"),
+    ]
 
-_SM = (
-    Path(selenium.__file__).parent
-    / "webdriver" / "common" / CARPETA_SM / NOMBRE_SM
+_BASE_SM = Path(selenium.__file__).parent / "webdriver" / "common"
+CARPETA_SM, NOMBRE_SM = next(
+    (c for c in _CANDIDATOS_SM if (_BASE_SM / c[0] / c[1]).exists()),
+    _CANDIDATOS_SM[0],
 )
+_SM = _BASE_SM / CARPETA_SM / NOMBRE_SM
 _ES_WINDOWS = sys.platform.startswith("win")
 
 a = Analysis(
