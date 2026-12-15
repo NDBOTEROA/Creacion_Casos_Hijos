@@ -1,0 +1,64 @@
+name: Build Linux
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v4
+
+      - name: Instalar dependencias del sistema
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-tk python3-venv dpkg-dev
+
+      - name: Preparar Python y dependencias
+        run: |
+          python3 -m venv .venv
+          . .venv/bin/activate
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller
+
+      - name: Ejecutar pruebas
+        run: |
+          . .venv/bin/activate
+          python -m unittest discover -s tests -v
+
+      - name: Construir portable y .deb
+        run: |
+          . .venv/bin/activate
+          bash build_linux.sh
+
+      - name: Guardar artefactos
+        uses: actions/upload-artifact@v4
+        with:
+          name: AutoCase-linux
+          path: |
+            dist/AutoCase-linux-*
+            dist/AutoCase_*_amd64.deb
+
+      - name: Publicar en el release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          . .venv/bin/activate
+          VERSION="$(python -c 'import recursos; print(recursos.VERSION)')"
+          TAG="${GITHUB_REF_NAME}"
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "AutoCase ${TAG}" \
+              --notes "AutoCase ${TAG} para Windows y Linux (Debian/Ubuntu)."
+          fi
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+            "dist/AutoCase-linux-x86_64" \
+            "dist/AutoCase_${VERSION}_amd64.deb"

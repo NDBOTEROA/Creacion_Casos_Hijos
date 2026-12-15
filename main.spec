@@ -1,29 +1,43 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""Empaquetado en un único .exe sin consola.
+"""Empaquetado en un único ejecutable sin consola (Windows, Linux y macOS).
 
-Se incluyen las imágenes de la interfaz y selenium-manager, que descarga y
-actualiza chromedriver automáticamente según la versión de Chrome instalada.
+Se incluyen las imágenes de la interfaz y selenium-manager de la plataforma
+actual, que descarga y actualiza el controlador del navegador automáticamente.
 """
 
-import selenium
+import sys
 from pathlib import Path
 
+import selenium
+
 RAIZ = Path(SPECPATH)
+
+if sys.platform.startswith("win"):
+    CARPETA_SM, NOMBRE_SM = "windows", "selenium-manager.exe"
+elif sys.platform == "darwin":
+    CARPETA_SM, NOMBRE_SM = "mac", "selenium-manager"
+else:
+    CARPETA_SM, NOMBRE_SM = "linux", "selenium-manager"
+
 _SM = (
     Path(selenium.__file__).parent
-    / "webdriver" / "common" / "windows" / "selenium-manager.exe"
+    / "webdriver" / "common" / CARPETA_SM / NOMBRE_SM
 )
+_ES_WINDOWS = sys.platform.startswith("win")
 
 a = Analysis(
     ['main.py'],
     pathex=[str(RAIZ)],
     binaries=[
-        (str(_SM), 'selenium/webdriver/common/windows'),
+        (str(_SM), f'selenium/webdriver/common/{CARPETA_SM}'),
     ],
     datas=[
         (str(RAIZ / 'images'), 'images'),
     ],
     hiddenimports=[
+        'credenciales',
+        'linux_credentials',
+        'windows_credentials',
         'selenium.webdriver.chrome.webdriver',
         'selenium.webdriver.chrome.service',
         'selenium.webdriver.chrome.options',
@@ -60,6 +74,6 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon=[str(RAIZ / 'images' / 'icon.ico')],
-    version=str(RAIZ / 'version_info.txt'),
+    icon=[str(RAIZ / 'images' / 'icon.ico')] if _ES_WINDOWS else None,
+    version=str(RAIZ / 'version_info.txt') if _ES_WINDOWS else None,
 )

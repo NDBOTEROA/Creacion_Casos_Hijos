@@ -1,9 +1,9 @@
+import os
 import threading
 import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from typing import Callable, TypedDict
-import ctypes
 from PIL import Image, ImageSequence, ImageTk
 
 from excel_io import ErrorPlantilla, crear_plantilla, leer_casos_desde_excel
@@ -52,7 +52,7 @@ COLORS = {
 }
 
 
-FONT = "Segoe UI"
+FONT = "Segoe UI" if os.name == "nt" else "DejaVu Sans"
 _ICON_IMAGES: dict[str, tk.PhotoImage] = {}
 _LOGO_IMAGES: dict[tuple[str, int], ImageTk.PhotoImage] = {}
 
@@ -101,8 +101,29 @@ def _cargar_animacion(nombre: str, tamaño: int, fondo: str) -> tuple[list[Image
     return cuadros, max(duracion, 30)
 
 
+def _aplicar_icono(ventana: tk.Misc) -> None:
+    """Asigna el ícono de la aplicación según la plataforma."""
+    if os.name == "nt":
+        try:
+            ventana.iconbitmap(default=str(ruta_recurso("images", "icon.ico")))
+            return
+        except tk.TclError:
+            pass
+    try:
+        icono = tk.PhotoImage(file=str(ruta_recurso("images", "icon.png")))
+        ventana.iconphoto(True, icono)  # type: ignore[attr-defined]
+        # Se conserva una referencia para que Tk no libere la imagen.
+        ventana._icono_app = icono  # type: ignore[attr-defined]
+    except tk.TclError:
+        pass
+
+
 def _area_de_trabajo() -> tuple[int, int, int, int]:
     """Devuelve el área visible de Windows, excluyendo la barra de tareas."""
+    if os.name != "nt":
+        return 0, 0, 0, 0
+    import ctypes
+
     class Rect(ctypes.Structure):
         _fields_ = [
             ("left", ctypes.c_long),
@@ -140,10 +161,7 @@ def _mostrar_acerca_de(parent: tk.Misc) -> None:
         acerca.transient(parent.winfo_toplevel())
     except tk.TclError:
         pass
-    try:
-        acerca.iconbitmap(default=str(ruta_recurso("images", "icon.ico")))
-    except tk.TclError:
-        pass
+    _aplicar_icono(acerca)
 
     def cerrar() -> None:
         try:
@@ -261,10 +279,7 @@ def seleccionar_caso_padre(
 
     ventana = tk.Tk()
     ventana.title("AutoCase")
-    try:
-        ventana.iconbitmap(default=str(ruta_recurso("images", "icon.ico")))
-    except tk.TclError:
-        pass
+    _aplicar_icono(ventana)
     ventana.configure(bg=COLORS["app_bg"])
     # Ventana centrada y redimensionable, adaptada si la pantalla es más pequeña.
     ventana.resizable(True, True)

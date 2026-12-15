@@ -1,13 +1,16 @@
-"""Rutas de recursos y de datos, válidas en desarrollo y dentro del .exe.
+"""Rutas de recursos y de datos, válidas en desarrollo y dentro del ejecutable.
 
 PyInstaller descomprime los archivos empaquetados en una carpeta temporal
 (`sys._MEIPASS`) y deja el ejecutable en otra ruta distinta. Por eso se separan
 dos conceptos:
 
-- Recursos de solo lectura (imágenes, selenium-manager): viajan dentro del .exe.
+- Recursos de solo lectura (imágenes, selenium-manager): viajan dentro del
+  ejecutable.
 - Datos que la aplicación escribe (logs, capturas, resúmenes): deben quedar en
-  una carpeta estable junto al ejecutable, o en `%LOCALAPPDATA%` si esa carpeta
-  no permite escritura.
+  una carpeta estable junto al ejecutable o, si esa carpeta no permite
+  escritura, en la carpeta de datos del usuario:
+  `%LOCALAPPDATA%\\AutoCase` en Windows y `~/.local/share/AutoCase` (o
+  `$XDG_DATA_HOME/AutoCase`) en Linux.
 """
 
 from __future__ import annotations
@@ -17,7 +20,7 @@ import sys
 from pathlib import Path
 
 NOMBRE_APP = "AutoCase"
-VERSION = "1.1.1"
+VERSION = "1.2.0"
 AUTOR = "Nilson Daniel Botero Alzate"
 DESCRIPCION_APP = (
     "AutoCase automatiza la creación de casos hijos en Aranda a partir de un "
@@ -57,6 +60,10 @@ def directorio_datos() -> Path:
     local = os.getenv("LOCALAPPDATA")
     if local:
         candidatos.append(Path(local) / NOMBRE_APP)
+    if os.name != "nt":
+        xdg = os.getenv("XDG_DATA_HOME", "").strip()
+        base_xdg = Path(xdg).expanduser() if xdg else Path.home() / ".local" / "share"
+        candidatos.append(base_xdg / NOMBRE_APP)
     candidatos.append(Path.home() / NOMBRE_APP)
 
     for candidato in candidatos:

@@ -18,7 +18,7 @@ from selenium.webdriver.support import expected_conditions as EC
 
 from recursos import VERSION, configurar_salida_consola, ruta_datos, ruta_recurso
 from ui import seleccionar_caso_padre
-from windows_credentials import solicitar_y_validar_credenciales
+from credenciales import solicitar_y_validar_credenciales
 from registro_ejecucion import iniciar_registro_ejecucion
 from validaciones import validar_lote
 from browser import (
@@ -70,9 +70,9 @@ def crear_driver() -> tuple[webdriver.Chrome, str]:
         shutil.rmtree(perfil_temporal, ignore_errors=True)
         if isinstance(error, WebDriverException):
             raise RuntimeError(
-                "No se pudo iniciar Google Chrome. Verifica que esté instalado y "
-                "actualizado, y que el equipo tenga conexión para preparar el "
-                "controlador del navegador."
+                "No se pudo iniciar Google Chrome (o Chromium). Verifica que esté "
+                "instalado y actualizado, y que el equipo tenga conexión para "
+                "preparar el controlador del navegador."
             ) from error
         raise
     return driver, perfil_temporal
@@ -386,6 +386,55 @@ def main():
         credenciales.clear()
 
 
+def _carpeta_selenium_manager() -> tuple[str, str]:
+    """Devuelve (carpeta de plataforma, nombre) del selenium-manager empaquetado."""
+    if sys.platform.startswith("win"):
+        return "windows", "selenium-manager.exe"
+    if sys.platform == "darwin":
+        return "mac", "selenium-manager"
+    return "linux", "selenium-manager"
+
+
+def _ruta_selenium_manager() -> Path:
+    carpeta, nombre = _carpeta_selenium_manager()
+    ruta_empaquetada = ruta_recurso("selenium", "webdriver", "common", carpeta, nombre)
+    if ruta_empaquetada.exists():
+        return ruta_empaquetada
+    import selenium
+
+    return (
+        Path(selenium.__file__).parent
+        / "webdriver"
+        / "common"
+        / carpeta
+        / nombre
+    )
+
+
+def _mostrar_error_critico(titulo: str, mensaje: str) -> None:
+    """Muestra un aviso de error grave con la API disponible en cada sistema."""
+    if os.name == "nt":
+        try:
+            import ctypes
+
+            ctypes.windll.user32.MessageBoxW(None, mensaje, titulo, 0x10 | 0x10000)
+            return
+        except Exception:
+            pass
+    try:
+        import tkinter as tk
+        from tkinter import messagebox
+
+        raiz = tk.Tk()
+        raiz.withdraw()
+        try:
+            messagebox.showerror(titulo, mensaje)
+        finally:
+            raiz.destroy()
+    except Exception:
+        print(f"{titulo}: {mensaje}", file=sys.stderr)
+
+
 def autoprueba() -> int:
     """Comprueba que el programa (o el .exe) encuentra todos sus recursos.
 
@@ -399,6 +448,7 @@ def autoprueba() -> int:
     from PIL import Image
 
     from recursos import directorio_datos, esta_empaquetado
+    from ui import _aplicar_icono
 
     lineas: list[str] = [
         f"Autoprueba {datetime.now():%Y-%m-%d %H:%M:%S}",
@@ -424,26 +474,11 @@ def autoprueba() -> int:
         "incidente.png",
         "cargando.gif",
         "icon.ico",
+        "icon.png",
     ):
         comprobar(
             f"imagen {imagen}",
             lambda imagen=imagen: str(Image.open(ruta_recurso("images", imagen)).size),
-        )
-
-    def _ruta_selenium_manager() -> Path:
-        ruta_empaquetada = ruta_recurso(
-            "selenium", "webdriver", "common", "windows", "selenium-manager.exe"
-        )
-        if ruta_empaquetada.exists():
-            return ruta_empaquetada
-        import selenium
-
-        return (
-            Path(selenium.__file__).parent
-            / "webdriver"
-            / "common"
-            / "windows"
-            / "selenium-manager.exe"
         )
 
     comprobar(
@@ -462,7 +497,7 @@ def autoprueba() -> int:
         ventana = tk.Tk()
         try:
             ventana.withdraw()
-            ventana.iconbitmap(default=str(ruta_recurso("images", "icon.ico")))
+            _aplicar_icono(ventana)
             imagen = tk.PhotoImage(file=str(ruta_recurso("images", "requerimiento.png")))
             return f"Tk {ventana.tk.call('info', 'patchlevel')}, icono {imagen.width()}px"
         finally:
@@ -535,18 +570,11 @@ def _ejecutar() -> None:
             ubicacion = f"\n\nDetalle guardado en:\n{destino}"
         except OSError:
             ubicacion = ""
-        try:
-            import ctypes
-
-            ctypes.windll.user32.MessageBoxW(
-                None,
-                "La aplicación no pudo continuar."
-                f"\n\n{detalle.strip().splitlines()[-1]}{ubicacion}",
-                "AutoCase",
-                0x10 | 0x10000,
-            )
-        except Exception:
-            pass
+        _mostrar_error_critico(
+            "AutoCase",
+            "La aplicación no pudo continuar."
+            f"\n\n{detalle.strip().splitlines()[-1]}{ubicacion}",
+        )
         raise SystemExit(1)
 
 

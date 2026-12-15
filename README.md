@@ -4,9 +4,13 @@ Aplicación de escritorio para crear casos hijos de forma secuencial en Aranda.
 La interfaz (Tkinter) recibe el caso padre y la lista de registros; el navegador
 hace el resto y se cierra automáticamente al finalizar cada lote.
 
-**Versión 1.1.1** — descarga `AutoCase-Setup-1.1.1.exe` (instalador) o
-`AutoCase.exe` (portable) desde
-[Releases](https://github.com/NDBOTEROA/Creacion_Casos_Hijos/releases/latest).
+**Versión 1.2.0** — descarga desde
+[Releases](https://github.com/NDBOTEROA/Creacion_Casos_Hijos/releases/latest):
+
+- **Windows:** `AutoCase-Setup-1.2.0.exe` (instalador) o `AutoCase.exe`
+  (portable).
+- **Linux (Debian/Ubuntu):** `AutoCase_1.2.0_amd64.deb` (instalador) o
+  `AutoCase-linux-x86_64` (portable).
 
 Creado por **Nilson Daniel Botero Alzate**.
 
@@ -16,15 +20,15 @@ Creado por **Nilson Daniel Botero Alzate**.
 
 | Requisito | Notas |
 |---|---|
-| **Google Chrome** (actualizado) | La aplicación lo maneja automáticamente. Si Chrome no está instalado, el programa no puede abrir el navegador. |
-| **Red institucional o VPN** | Necesaria para validar las credenciales contra el dominio y acceder a Aranda. |
+| **Google Chrome o Chromium** (actualizado) | La aplicación lo maneja automáticamente. Si no está instalado, el programa no puede abrir el navegador. |
+| **Red institucional o VPN** | Necesaria para acceder a Aranda y, en Windows, para validar las credenciales contra el dominio. |
 | **Cuenta del dominio con acceso a Aranda** | Se pide al iniciar la aplicación. |
-| **Python 3.11 o superior** *(solo para ejecutar desde el código fuente)* | https://www.python.org/downloads/windows/ — marca *Add python.exe to PATH* al instalar. |
+| **Python 3.11 o superior** *(solo para ejecutar desde el código fuente)* | En Windows: https://www.python.org/downloads/windows/ — marca *Add python.exe to PATH*. En Linux: `sudo apt install python3 python3-venv python3-tk`. |
 
 
 ## 2. Instalación y uso del ejecutable (recomendado)
 
-1. Descarga `AutoCase-Setup-1.1.1.exe` del release más reciente y ejecútalo.
+1. Descarga `AutoCase-Setup-1.2.0.exe` del release más reciente y ejecútalo.
    Se instala por usuario en `%LOCALAPPDATA%\Programs\AutoCase`, sin pedir
    permisos de administrador, y crea el acceso directo **AutoCase** en el menú
    Inicio. En **Configuración → Aplicaciones → Aplicaciones instaladas** (o
@@ -48,13 +52,59 @@ Excel; termina con `RESULTADO: OK`.
 
 ---
 
-## 3. Instalación desde el código fuente
+## 3. Instalación en Linux (Debian/Ubuntu)
 
-Desde PowerShell, dentro de la carpeta del proyecto:
+1. Descarga `AutoCase_1.2.0_amd64.deb` del release más reciente e instálalo:
+
+```bash
+sudo apt install ./AutoCase_1.2.0_amd64.deb
+```
+
+   El paquete instala la aplicación en `/opt/autocase/AutoCase`, crea el
+   comando `autocase` y agrega **AutoCase** al menú de aplicaciones. Para
+   desinstalarlo: `sudo apt remove autocase`.
+
+2. También puedes usar el ejecutable portable `AutoCase-linux-x86_64`: dale
+   permisos de ejecución y ábrelo desde una carpeta con permisos de escritura
+   (allí se crearán `logs/` y las capturas). Si la carpeta no permite escritura,
+   los registros van a `~/.local/share/AutoCase`.
+
+```bash
+chmod +x AutoCase-linux-x86_64
+./AutoCase-linux-x86_64
+```
+
+3. Para comprobar la instalación sin abrir Aranda:
+
+```bash
+autocase --autoprueba
+# o, con el portable:
+./AutoCase-linux-x86_64 --autoprueba
+```
+
+Necesitas Google Chrome o Chromium instalado y conexión con la red
+institucional o VPN. En Linux las credenciales se piden en una ventana de la
+aplicación y las valida Aranda al iniciar sesión.
+
+---
+
+## 4. Instalación desde el código fuente
+
+En Windows, desde PowerShell, dentro de la carpeta del proyecto:
 
 ```powershell
 py -3 -m venv .venv
 .\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+```
+
+En Linux (Debian/Ubuntu):
+
+```bash
+sudo apt install python3 python3-venv python3-tk
+python3 -m venv .venv
+source .venv/bin/activate
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 ```
@@ -72,16 +122,27 @@ Dependencias instaladas:
 
 ---
 
-## 4. Ejecución desde el código fuente
+## 5. Ejecución desde el código fuente
+
+Windows:
 
 ```powershell
 .\.venv\Scripts\Activate.ps1   # si no está activado
 python main.py
 ```
 
+Linux:
+
+```bash
+source .venv/bin/activate
+python main.py
+```
+
 ---
 
-## 5. Inicio de sesión institucional
+## 6. Inicio de sesión institucional
+
+### Windows
 
 Al abrirla aparece el **diálogo de credenciales nativo de Windows**
 (`CredUIPromptForWindowsCredentials`):
@@ -100,9 +161,16 @@ Al abrirla aparece el **diálogo de credenciales nativo de Windows**
 Si el equipo no está en la red institucional ni en la VPN, la validación no
 podrá contactar el dominio y se mostrará un mensaje indicándolo.
 
+### Linux / macOS
+
+Se muestra una ventana de inicio de sesión propia que pide usuario y
+contraseña. Las credenciales solo viven en memoria, nunca se escriben en disco
+y las valida Aranda al iniciar sesión en el navegador. Requiere conexión con la
+red institucional o VPN.
+
 ---
 
-## 6. Cómo se usa
+## 7. Cómo se usa
 
 1. Elige el tipo de caso y escribe el identificador del **caso padre**.
 2. Agrega los registros a mano, o usa **Plantilla** para bajar el Excel de
@@ -151,7 +219,7 @@ sin problema.
 
 ---
 
-## 7. Logs y capturas
+## 8. Logs y capturas
 
 | Archivo | Contenido |
 |---|---|
@@ -162,7 +230,9 @@ sin problema.
 | `logs/error_inicio.log` | Fallo al arrancar el programa. |
 
 La carpeta base de `logs/` es la del ejecutable (o la del proyecto al correr
-desde el código) y, si no permite escritura, `%LOCALAPPDATA%\AutoCase`.
+desde el código) y, si no permite escritura, se usa la carpeta de datos del
+usuario: `%LOCALAPPDATA%\AutoCase` en Windows o `~/.local/share/AutoCase`
+(`$XDG_DATA_HOME/AutoCase`) en Linux.
 
 **Modo diagnóstico:** `ARANDA_MODO_DIAGNOSTICO=1` mantiene Chrome abierto tras
 un error para poder inspeccionar el estado del navegador antes de cerrar.
@@ -175,7 +245,9 @@ Las esperas de la automatización se pueden ajustar con variables de entorno
 
 ---
 
-## 8. Generar el ejecutable
+## 9. Generar los ejecutables
+
+### Windows
 
 Instala PyInstaller en el entorno del proyecto y compila:
 
@@ -197,11 +269,35 @@ Para generar también el instalador (requiere NSIS 3 instalado):
 ```
 
 Esto reconstruye `dist\AutoCase.exe` y crea
-`dist\AutoCase-Setup-1.1.1.exe`. El script del instalador está en
+`dist\AutoCase-Setup-1.2.0.exe`. El script del instalador está en
 `installer\AutoCase.nsi` y registra la entrada **AutoCase** en Aplicaciones
 instaladas con el editor **Nilson Daniel Botero Alzate**.
 
-Antes de publicar una versión nueva, ejecuta las pruebas y la autoprueba:
+### Linux (Debian/Ubuntu)
+
+Requiere `python3`, `python3-venv`, `python3-tk`, PyInstaller y `dpkg-deb`:
+
+```bash
+sudo apt install python3 python3-venv python3-tk dpkg-dev
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt pyinstaller
+bash build_linux.sh
+```
+
+Genera:
+
+- `dist/AutoCase-linux-x86_64` — ejecutable portable.
+- `dist/AutoCase_1.2.0_amd64.deb` — instalador para Debian/Ubuntu.
+
+El flujo `.github/workflows/build-linux.yml` ejecuta estas pruebas y compila
+automáticamente ambos archivos en Ubuntu cuando se publica una etiqueta `v*`,
+y los adjunta al release de GitHub. También se puede lanzar a mano desde la
+pestaña **Actions** del repositorio.
+
+### Antes de publicar
+
+Ejecuta las pruebas y la autoprueba:
 
 ```powershell
 python -m unittest discover -s tests -v
@@ -209,9 +305,17 @@ python main.py --autoprueba
 .\dist\AutoCase.exe --autoprueba
 ```
 
-Luego etiqueta el commit y adjunta el `.exe` y el instalador al release en GitHub:
+En Linux:
+
+```bash
+python3 -m unittest discover -s tests -v
+./dist/AutoCase-linux-x86_64 --autoprueba
+```
+
+Luego etiqueta el commit y sube la etiqueta; el flujo de Linux adjunta el
+`.deb` y el portable Linux, y los archivos de Windows se adjuntan al release:
 
 ```powershell
-git tag -a v1.1.1 -m "v1.1.1"
-git push origin v1.1.1
+git tag -a v1.2.0 -m "v1.2.0"
+git push origin v1.2.0
 ```
