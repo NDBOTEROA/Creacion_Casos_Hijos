@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "autocase"
-version = "1.2.0"
+version = "1.3.0"
 description = "AutoCase — automatización de casos hijos en Aranda"
 requires-python = ">=3.11"
 dependencies = [
@@ -15,15 +15,18 @@ dependencies = [
 
 [tool.setuptools]
 py-modules = [
+    "actualizaciones",
     "browser",
     "credenciales",
     "excel_io",
     "linux_credentials",
     "main",
+    "preferencias",
     "recursos",
     "registro_ejecucion",
     "ui",
     "ui_components",
     "validaciones",
+    "ventanas",
     "windows_credentials",
 ]

@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 
 NOMBRE_APP = "AutoCase"
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 AUTOR = "Nilson Daniel Botero Alzate"
 DESCRIPCION_APP = (
     "AutoCase automatiza la creación de casos hijos en Aranda a partir de un "

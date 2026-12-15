@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 from zipfile import BadZipFile
 
 from openpyxl import Workbook, load_workbook
@@ -152,6 +153,76 @@ def crear_plantilla(ruta: str | Path) -> Path:
         celda_texto.font = _FUENTE_CUERPO
         celda_texto.alignment = Alignment(wrap_text=True, vertical="top")
 
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    libro.save(destino)
+    return destino
+
+
+_ETIQUETAS_ESTADO = {
+    "pendiente": "Pendiente",
+    "procesando": "Procesando",
+    "completado": "Completado",
+    "fallido": "Fallido",
+    "cancelado": "Cancelado",
+}
+
+
+def exportar_resultados(
+    ruta: str | Path,
+    tipo_caso: str,
+    caso_padre: str,
+    registros: Sequence[tuple[str, str, str]],
+    fecha: datetime | None = None,
+) -> Path:
+    """Guarda en Excel el resultado de cada registro de una ejecución."""
+    destino = Path(ruta)
+    libro = Workbook()
+    hoja = libro.active
+    assert hoja is not None
+    hoja.title = "Resultados"
+
+    hoja["A1"] = "Resultados de creación de casos hijos"
+    hoja["A1"].font = _FUENTE_TITULO
+    hoja["A3"] = "Tipo de caso:"
+    hoja["B3"] = tipo_caso
+    hoja["A4"] = "Caso padre:"
+    hoja["B4"] = caso_padre
+    hoja["A5"] = "Generado:"
+    hoja["B5"] = (fecha or datetime.now()).strftime("%Y-%m-%d %H:%M:%S")
+    for celda in ("A3", "A4", "A5"):
+        hoja[celda].font = _FUENTE_CASO_PADRE
+
+    encabezados = ("#", COLUMNA_CI, COLUMNA_ASUNTO, "ESTADO")
+    fila_encabezado = 7
+    for columna, titulo in enumerate(encabezados, start=1):
+        celda = hoja.cell(row=fila_encabezado, column=columna, value=titulo)
+        celda.fill = _RELLENO_ENCABEZADO
+        celda.font = _FUENTE_ENCABEZADO
+        celda.alignment = Alignment(horizontal="left", vertical="center")
+    hoja.row_dimensions[fila_encabezado].height = 22
+    hoja.column_dimensions["A"].width = 8
+    hoja.column_dimensions["B"].width = 18
+    hoja.column_dimensions["C"].width = 72
+    hoja.column_dimensions["D"].width = 18
+    hoja.freeze_panes = f"A{fila_encabezado + 1}"
+
+    for numero, (ci, asunto, estado) in enumerate(registros, start=1):
+        fila = fila_encabezado + numero
+        valores = (
+            numero,
+            ci,
+            asunto,
+            _ETIQUETAS_ESTADO.get(str(estado).lower(), str(estado)),
+        )
+        for columna, valor in enumerate(valores, start=1):
+            celda = hoja.cell(row=fila, column=columna, value=valor)
+            celda.font = _FUENTE_CUERPO
+            celda.alignment = Alignment(vertical="center")
+
+    if registros:
+        hoja.auto_filter.ref = (
+            f"A{fila_encabezado}:D{fila_encabezado + len(registros)}"
+        )
     destino.parent.mkdir(parents=True, exist_ok=True)
     libro.save(destino)
     return destino

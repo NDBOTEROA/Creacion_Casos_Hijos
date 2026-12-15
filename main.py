@@ -21,6 +21,7 @@ from ui import seleccionar_caso_padre
 from credenciales import solicitar_y_validar_credenciales
 from registro_ejecucion import iniciar_registro_ejecucion
 from validaciones import validar_lote
+from ventanas import argumentos_ventana_chrome, ubicar_driver_en_zona
 from browser import (
     cancelar_confirmaciones,
     abrir_modulo,
@@ -64,6 +65,8 @@ def crear_driver() -> tuple[webdriver.Chrome, str]:
     opciones.add_argument("--disable-search-engine-choice-screen")
     opciones.add_experimental_option("excludeSwitches", ["enable-automation"])
     opciones.add_experimental_option("useAutomationExtension", False)
+    for argumento in argumentos_ventana_chrome("izquierda"):
+        opciones.add_argument(argumento)
     try:
         driver = webdriver.Chrome(options=opciones)
     except Exception as error:
@@ -75,6 +78,7 @@ def crear_driver() -> tuple[webdriver.Chrome, str]:
                 "preparar el controlador del navegador."
             ) from error
         raise
+    ubicar_driver_en_zona(driver, "izquierda")
     return driver, perfil_temporal
 
 
@@ -186,6 +190,9 @@ def automatizar_caso_hijo(
                     caso_id_buscado,
                     cancel_event,
                 )
+                # Si Aranda abrió una ventana nueva para el formulario, también
+                # se ubica en la mitad izquierda (salvo que esté minimizada).
+                ubicar_driver_en_zona(driver, "izquierda")
                 completar_formulario_caso_hijo(driver, wait, ci, asunto, cancel_event)
                 guardar_y_salir_caso_hijo(driver, wait, ventana_lista, cancel_event)
                 comprobar_cancelacion(cancel_event)

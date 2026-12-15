@@ -2,11 +2,28 @@ import os
 import threading
 import time
 import tkinter as tk
+from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 from typing import Callable, TypedDict
 from PIL import Image, ImageSequence, ImageTk
 
-from excel_io import ErrorPlantilla, crear_plantilla, leer_casos_desde_excel
+from actualizaciones import (
+    ErrorActualizacion,
+    descargar_actualizacion,
+    lanzar_instalador,
+    obtener_ultima_actualizacion,
+)
+from excel_io import (
+    ErrorPlantilla,
+    crear_plantilla,
+    exportar_resultados,
+    leer_casos_desde_excel,
+)
+from preferencias import (
+    actualizar_preferencias,
+    cargar_preferencias,
+    carpeta_inicial,
+)
 from recursos import (
     AUTOR as APP_CREADOR,
     DESCRIPCION_APP as APP_DESCRIPTION,
@@ -24,6 +41,7 @@ from ui_components import (
     CasoPadrePanel,
     ControladorAutomatizacion,
     RegistrosPanel,
+    calcular_scroll_para_fila,
     limitar_longitud,
 )
 
@@ -255,6 +273,38 @@ def _mostrar_acerca_de(parent: tk.Misc) -> None:
     acerca.focus_set()
 
 
+def _avisar_fin_escritorio(ventana: tk.Misc) -> None:
+    """Hace sonar un aviso breve y parpadea el botón de la tarea (Windows)."""
+    if os.name != "nt":
+        return
+    try:
+        import winsound
+
+        winsound.MessageBeep(winsound.MB_ICONASTERISK)
+    except Exception:
+        pass
+    try:
+        import ctypes
+
+        hwnd = ctypes.windll.user32.GetParent(ventana.winfo_id()) or ventana.winfo_id()
+
+        class FlashInfo(ctypes.Structure):
+            _fields_ = [
+                ("cbSize", ctypes.c_uint),
+                ("hwnd", ctypes.c_void_p),
+                ("dwFlags", ctypes.c_uint),
+                ("uCount", ctypes.c_uint),
+                ("dwTimeout", ctypes.c_uint),
+            ]
+
+        info = FlashInfo(
+            ctypes.sizeof(FlashInfo), hwnd, 0x0000000F, 0, 0
+        )
+        ctypes.windll.user32.FlashWindowEx(ctypes.byref(info))
+    except Exception:
+        pass
+
+
 class FilaCaso(TypedDict):
     frame: tk.Frame
     numero: tk.Label
@@ -281,7 +331,7 @@ def seleccionar_caso_padre(
     ventana.title("AutoCase")
     _aplicar_icono(ventana)
     ventana.configure(bg=COLORS["app_bg"])
-    # Ventana centrada y redimensionable, adaptada si la pantalla es más pequeña.
+    # La ventana se abre siempre acoplada a la mitad derecha del área de trabajo.
     ventana.resizable(True, True)
     ventana.update_idletasks()
     izquierda, arriba, derecha, abajo = _area_de_trabajo()
@@ -291,12 +341,22 @@ def seleccionar_caso_padre(
 
     area_ancho = derecha - izquierda
     area_alto = abajo - arriba
-    ancho = max(area_ancho // 2, 600)
+    ancho = max(area_ancho // 2, 600) if area_ancho >= 600 else area_ancho
     alto = area_alto
-    pos_x = izquierda + area_ancho - ancho
+    pos_x = derecha - ancho
     pos_y = arriba
-    ventana.geometry(f"{ancho}x{alto}+{pos_x}+{pos_y}")
-    ventana.minsize(600, 500)
+    geometria_derecha = f"{ancho}x{alto}+{pos_x}+{pos_y}"
+    ventana.geometry(geometria_derecha)
+    ventana.minsize(min(600, area_ancho), min(500, area_alto))
+
+    def _fijar_mitad_derecha() -> None:
+        try:
+            if ventana.winfo_exists() and ventana.wm_state() != "zoomed":
+                ventana.geometry(geometria_derecha)
+        except tk.TclError:
+            pass
+
+    ventana.after(60, _fijar_mitad_derecha)
 
     style = ttk.Style(ventana)
     try:
@@ -306,7 +366,12 @@ def seleccionar_caso_padre(
 
     _configurar_estilos(style)
 
-    tipo = tk.StringVar(value="Requerimiento")
+    preferencias = cargar_preferencias()
+    tipo = tk.StringVar(
+        value=preferencias.get("tipo")
+        if preferencias.get("tipo") in {"Requerimiento", "Incidente"}
+        else "Requerimiento"
+    )
     caso_var = tk.StringVar()
     estado_var = tk.StringVar(value="")
     filas: list[FilaCaso] = []
@@ -340,6 +405,10 @@ def seleccionar_caso_padre(
     registros_panel = RegistrosPanel(filas, filtro_estado, filtro_ci)
     caso_padre_panel: CasoPadrePanel | None = None
     barra_acciones: BarraAcciones | None = None
+    boton_actualizar: ttk.Button | None = None
+    boton_acerca: ttk.Button | None = None
+    actualizacion_disponible: list = [None]
+    descargando_actualizacion = [False]
     # Se registran una sola vez: crear comandos Tcl por cada fila (500+) los
     # acumula durante toda la sesión y ralentiza la interfaz.
     validar_entrada_ci = ventana.register(
@@ -387,9 +456,39 @@ def seleccionar_caso_padre(
             return
         fila = filas[indice]
         simbolo, color = registros_panel.actualizar_estado(indice, estado)
-        fila["status_widget"].configure(text=simbolo, fg=color)
+        fila["status_widget"].configure(text=symbolo, fg=color)
         aplicar_filtro()
         actualizar_panel_progreso()
+        if estado == "procesando":
+            _asegurar_fila_visible(indice)
+        elif estado in {"completado", "fallido", "cancelado"}:
+            # Al terminar una fila, el listado avanza automáticamente hacia el
+            # siguiente registro pendiente aunque esté fuera de la vista.
+            _asegurar_fila_visible(_siguiente_registro_visible(indice))
+
+    def _siguiente_registro_visible(desde: int) -> int:
+        """Devuelve el siguiente pendiente/procesando o el propio registro."""
+        for pos in range(desde + 1, len(filas)):
+            if filas[pos]["status"] in {"pendiente", "procesando"}:
+                return pos
+        for pos, otra in enumerate(filas):
+            if otra["status"] in {"pendiente", "procesando"}:
+                return pos
+        for pos in range(max(desde - 1, 0), min(desde + 2, len(filas))):
+            if 0 <= pos < len(filas):
+                return pos
+        return desde
+
+    def _asegurar_fila_visible(indice: int) -> None:
+        if indice < 0 or indice >= len(filas):
+            return
+        if not filas[indice]["frame"].winfo_ismapped() and (
+            filtro_estado.get() != "Todos" or filtro_ci.get().strip()
+        ):
+            filtro_estado.set("Todos")
+            filtro_ci.set("")
+            aplicar_filtro()
+        ventana.after_idle(lambda i=indice: desplazar_fila_a_visible(i))
 
     def actualizar_panel_progreso() -> None:
         estados = [fila["status"] for fila in filas]
@@ -456,6 +555,35 @@ def seleccionar_caso_padre(
         else:
             scrollbar.grid_remove()
             canvas.yview_moveto(0)
+
+    def desplazar_fila_a_visible(indice: int) -> None:
+        """Baja o sube el listado para mostrar el registro que se está procesando."""
+        if canvas is None or carga_en_bloque[0]:
+            return
+        if indice < 0 or indice >= len(filas):
+            return
+        frame = filas[indice]["frame"]
+        if not frame.winfo_ismapped():
+            return
+        try:
+            canvas.update_idletasks()
+            region = canvas.bbox("all") or (0, 0, 0, 0)
+            canvas.configure(scrollregion=region)
+            alto_contenido = max(0.0, float(region[3] - region[1]))
+            alto_visible = max(0.0, float(canvas.winfo_height()))
+            if alto_contenido <= 0 or alto_visible <= 0:
+                return
+            fraccion = calcular_scroll_para_fila(
+                float(frame.winfo_y()),
+                float(frame.winfo_height()),
+                float(canvas.canvasy(0)),
+                alto_visible,
+                alto_contenido,
+            )
+            if fraccion is not None:
+                canvas.yview_moveto(fraccion)
+        except tk.TclError:
+            pass
 
     def _puntero_dentro_del_scroll(event: tk.Event) -> bool:
         if canvas is None:
@@ -675,6 +803,12 @@ def seleccionar_caso_padre(
         style="Primary.TButton",
         command=lambda: reintentar_fallidos(),
     )
+    boton_exportar_resultados = ttk.Button(
+        acciones_resumen,
+        text="Exportar resultados",
+        style="Secondary.TButton",
+        command=lambda: exportar_resultados_ui(),
+    )
     boton_ver_registros = ttk.Button(
         acciones_resumen,
         text="Ver registros",
@@ -682,12 +816,65 @@ def seleccionar_caso_padre(
         command=lambda: capa_resumen.place_forget(),
     )
     boton_ver_registros.pack(side="left", padx=(0, 10))
+    boton_exportar_resultados.pack(side="left", padx=(0, 10))
     ttk.Button(
         acciones_resumen,
         text="Cerrar",
         style="Primary.TButton",
         command=lambda: ventana.destroy(),
     ).pack(side="left")
+
+    def _recordar_carpeta(ruta: str | Path) -> None:
+        try:
+            actualizar_preferencias(ultima_carpeta=str(Path(ruta).resolve().parent))
+        except OSError:
+            pass
+
+    def exportar_resultados_ui() -> None:
+        caso_actual = resultado.get("caso") or caso_var.get().strip() or "casos"
+        nombre_seguro = "".join(
+            caracter if caracter.isalnum() or caracter in "-_" else "_"
+            for caracter in caso_actual
+        )
+        destino = filedialog.asksaveasfilename(
+            parent=ventana,
+            title="Exportar resultados",
+            defaultextension=".xlsx",
+            initialfile=f"resultados_{nombre_seguro}.xlsx",
+            initialdir=carpeta_inicial(),
+            filetypes=[("Libro de Excel", "*.xlsx")],
+        )
+        if not destino:
+            return
+        registros = [
+            (
+                fila["ci"].get().strip(),
+                fila["asunto"].get().strip(),
+                fila["status"],
+            )
+            for fila in filas
+        ]
+        try:
+            exportar_resultados(
+                destino,
+                tipo.get(),
+                resultado.get("caso") or caso_var.get().strip(),
+                registros,
+            )
+        except OSError as error:
+            messagebox.showerror(
+                "No se pudieron exportar los resultados",
+                f"Revisa que el archivo no esté abierto en Excel.\n\n{error}",
+                parent=ventana,
+            )
+            return
+        _recordar_carpeta(destino)
+        actualizar_estado(f"Resultados exportados en {destino}", "success")
+        messagebox.showinfo(
+            "Resultados exportados",
+            f"Se guardó el archivo:\n{destino}",
+            parent=ventana,
+        )
 
     def mostrar_resumen_final(exito: bool, resumen: dict | None = None) -> None:
         datos = resumen or {}
@@ -791,6 +978,7 @@ def seleccionar_caso_padre(
             title="Guardar plantilla de casos hijos",
             defaultextension=".xlsx",
             initialfile="plantilla_casos_hijos.xlsx",
+            initialdir=carpeta_inicial(),
             filetypes=[("Libro de Excel", "*.xlsx")],
         )
         if not destino:
@@ -804,6 +992,12 @@ def seleccionar_caso_padre(
                 parent=ventana,
             )
             return
+        try:
+            actualizar_preferencias(
+                ultima_carpeta=str(Path(destino).resolve().parent)
+            )
+        except OSError:
+            pass
         actualizar_estado(f"Plantilla guardada en {destino}", "success")
 
     def _leer_excel_en_segundo_plano(origen: str) -> None:
@@ -822,10 +1016,15 @@ def seleccionar_caso_padre(
         origen = filedialog.askopenfilename(
             parent=ventana,
             title="Selecciona el Excel con los casos hijos",
+            initialdir=carpeta_inicial(),
             filetypes=[("Libro de Excel", "*.xlsx"), ("Todos los archivos", "*.*")],
         )
         if not origen:
             return
+        try:
+            actualizar_preferencias(ultima_carpeta=str(Path(origen).resolve().parent))
+        except OSError:
+            pass
         hay_datos = any(
             fila["ci"].get().strip() or fila["asunto"].get().strip() for fila in filas
         )
@@ -1007,6 +1206,10 @@ def seleccionar_caso_padre(
         resultado["tipo"] = tipo.get()
         resultado["caso"] = caso
         resultado["detalles"] = detalles
+        try:
+            actualizar_preferencias(tipo=tipo.get())
+        except OSError:
+            pass
 
         if on_continuar is None:
             ventana.destroy()
@@ -1244,6 +1447,7 @@ def seleccionar_caso_padre(
                 if cierre_pendiente[0]:
                     ventana.destroy()
                     return
+                _avisar_fin_escritorio(ventana)
                 mostrar_resumen_final(
                     evento[1], evento[2] if len(evento) > 2 else None
                 )
@@ -1256,6 +1460,73 @@ def seleccionar_caso_padre(
                 terminar_carga_excel(
                     evento[1], evento[2], evento[3] if len(evento) > 3 else ""
                 )
+            elif evento[0] == "actualizacion":
+                info = evento[1]
+                if info is not None:
+                    actualizacion_disponible[0] = info
+                    if boton_actualizar is not None:
+                        boton_actualizar.configure(
+                            text=f"Actualizar a v{info.version}"
+                        )
+                        boton_actualizar.state(["!disabled"])
+                        if boton_acerca is not None:
+                            boton_actualizar.pack(
+                                side="left", padx=(0, 10), before=boton_acerca
+                            )
+                        else:
+                            boton_actualizar.pack(side="left", padx=(0, 10))
+            elif evento[0] == "actualizacion_progreso":
+                descargado, total = evento[1], evento[2]
+                if total and total > 0:
+                    porcentaje = min(100, int(descargado * 100 / total))
+                    actualizar_estado(
+                        f"Descargando actualización… {porcentaje}%", "muted"
+                    )
+                else:
+                    actualizar_estado("Descargando actualización…", "muted")
+            elif evento[0] == "actualizacion_lista":
+                descargando_actualizacion[0] = False
+                ruta = evento[1]
+                if messagebox.askyesno(
+                    "Instalar actualización",
+                    "La actualización se descargó correctamente.\n\n"
+                    "Se abrirá el instalador y AutoCase se cerrará para "
+                    "completarla. ¿Continuar?",
+                    parent=ventana,
+                ):
+                    try:
+                        lanzar_instalador(ruta)
+                    except Exception:
+                        if boton_actualizar is not None:
+                            boton_actualizar.state(["!disabled"])
+                        messagebox.showerror(
+                            "Actualización",
+                            "No se pudo abrir el instalador descargado.",
+                            parent=ventana,
+                        )
+                        actualizar_estado(
+                            "No se pudo iniciar el instalador.", "danger"
+                        )
+                    else:
+                        actualizar_estado("Abriendo el instalador…", "success")
+                        ventana.after(250, ventana.destroy)
+                        return
+                else:
+                    if boton_actualizar is not None:
+                        boton_actualizar.state(["!disabled"])
+                    actualizar_estado("Actualización cancelada.", "muted")
+            elif evento[0] == "actualizacion_error":
+                descargando_actualizacion[0] = False
+                if boton_actualizar is not None:
+                    boton_actualizar.state(["!disabled"])
+                messagebox.showerror(
+                    "Actualización",
+                    evento[1]
+                    if len(evento) > 1
+                    else "No se pudo descargar la actualización.",
+                    parent=ventana,
+                )
+                actualizar_estado("No se pudo descargar la actualización.", "danger")
         try:
             ventana.after(200, _procesar_cola_ui)
         except tk.TclError:
@@ -1271,6 +1542,64 @@ def seleccionar_caso_padre(
 
     def notificar_progreso(accion: str) -> None:
         controlador.notificar_progreso(accion)
+
+    def _buscar_actualizacion_en_hilo() -> None:
+        try:
+            info = obtener_ultima_actualizacion()
+        except ErrorActualizacion:
+            return
+        except Exception:
+            return
+        if info is not None:
+            controlador.notificar_actualizacion(info)
+
+    def iniciar_descarga_actualizacion() -> None:
+        info = actualizacion_disponible[0]
+        if info is None or descargando_actualizacion[0]:
+            return
+        if proceso_activo[0]:
+            messagebox.showwarning(
+                "Actualización",
+                "Espera a que termine la automatización actual antes de actualizar.",
+                parent=ventana,
+            )
+            return
+        if not messagebox.askyesno(
+            "Actualizar AutoCase",
+            f"Hay una versión nueva disponible: v{info.version}.\n\n"
+            "¿Descargarla e instalar la actualización ahora?",
+            parent=ventana,
+        ):
+            return
+        descargando_actualizacion[0] = True
+        if boton_actualizar is not None:
+            boton_actualizar.state(["disabled"])
+        actualizar_estado("Descargando actualización…", "muted")
+
+        def descargar() -> None:
+            try:
+                ruta = descargar_actualizacion(
+                    info,
+                    progreso=lambda descargado, total: (
+                        controlador.notificar_actualizacion_progreso(
+                            descargado, total
+                        )
+                    ),
+                )
+            except ErrorActualizacion as error:
+                controlador.notificar_actualizacion_error(str(error))
+            except Exception:
+                controlador.notificar_actualizacion_error(
+                    "No se pudo descargar la actualización."
+                )
+            else:
+                controlador.notificar_actualizacion_lista(str(ruta))
+
+        threading.Thread(
+            target=descargar,
+            name="descarga-actualizacion",
+            daemon=True,
+        ).start()
 
     area_principal = tk.Frame(ventana, bg=COLORS["app_bg"])
     area_principal.grid(row=0, column=1, sticky="nsew")
@@ -1588,12 +1917,20 @@ def seleccionar_caso_padre(
     etiqueta_estado.grid(row=0, column=0, sticky="w")
     acciones = tk.Frame(pie, bg=COLORS["app_bg"])
     acciones.grid(row=0, column=1, sticky="e")
-    ttk.Button(
+    boton_acerca = ttk.Button(
         acciones,
         text="Acerca de",
         style="Secondary.TButton",
         command=lambda: _mostrar_acerca_de(ventana),
-    ).pack(side="left", padx=(0, 10))
+    )
+    boton_acerca.pack(side="left", padx=(0, 10))
+    boton_actualizar = ttk.Button(
+        acciones,
+        text="Actualizar",
+        style="Secondary.TButton",
+        command=iniciar_descarga_actualizacion,
+    )
+    # Este botón solo aparece cuando hay una versión nueva disponible.
     boton_cancelar = ttk.Button(
         acciones,
         text="Cancelar",
@@ -1617,6 +1954,18 @@ def seleccionar_caso_padre(
     ventana.bind("<F1>", lambda _event: _mostrar_acerca_de(ventana))
     ventana.protocol("WM_DELETE_WINDOW", cancelar)
     ventana.after_idle(actualizar_scroll)
+
+    # Búsqueda automática de actualizaciones en segundo plano (solo Windows).
+    if os.name == "nt" and not os.getenv("AUTOCASE_SIN_ACTUALIZACIONES"):
+        def _lanzar_busqueda() -> None:
+            threading.Thread(
+                target=_buscar_actualizacion_en_hilo,
+                name="buscar-actualizacion",
+                daemon=True,
+            ).start()
+
+        ventana.after(900, _lanzar_busqueda)
+
     ventana.mainloop()
 
     if not resultado["tipo"] or not resultado["caso"] or not resultado["detalles"]:

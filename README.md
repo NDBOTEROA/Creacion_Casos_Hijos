@@ -4,12 +4,12 @@ Aplicación de escritorio para crear casos hijos de forma secuencial en Aranda.
 La interfaz (Tkinter) recibe el caso padre y la lista de registros; el navegador
 hace el resto y se cierra automáticamente al finalizar cada lote.
 
-**Versión 1.2.0** — descarga desde
+**Versión 1.3.0** — descarga desde
 [Releases](https://github.com/NDBOTEROA/Creacion_Casos_Hijos/releases/latest):
 
-- **Windows:** `AutoCase-Setup-1.2.0.exe` (instalador) o `AutoCase.exe`
+- **Windows:** `AutoCase-Setup-1.3.0.exe` (instalador) o `AutoCase.exe`
   (portable).
-- **Linux (Debian/Ubuntu):** `AutoCase_1.2.0_amd64.deb` (instalador) o
+- **Linux (Debian/Ubuntu):** `AutoCase_1.3.0_amd64.deb` (instalador) o
   `AutoCase-linux-x86_64` (portable).
 
 Creado por **Nilson Daniel Botero Alzate**.
@@ -28,7 +28,7 @@ Creado por **Nilson Daniel Botero Alzate**.
 
 ## 2. Instalación y uso del ejecutable (recomendado)
 
-1. Descarga `AutoCase-Setup-1.2.0.exe` del release más reciente y ejecútalo.
+1. Descarga `AutoCase-Setup-1.3.0.exe` del release más reciente y ejecútalo.
    Se instala por usuario en `%LOCALAPPDATA%\Programs\AutoCase`, sin pedir
    permisos de administrador, y crea el acceso directo **AutoCase** en el menú
    Inicio. En **Configuración → Aplicaciones → Aplicaciones instaladas** (o
@@ -54,10 +54,10 @@ Excel; termina con `RESULTADO: OK`.
 
 ## 3. Instalación en Linux (Debian/Ubuntu)
 
-1. Descarga `AutoCase_1.2.0_amd64.deb` del release más reciente e instálalo:
+1. Descarga `AutoCase_1.3.0_amd64.deb` del release más reciente e instálalo:
 
 ```bash
-sudo apt install ./AutoCase_1.2.0_amd64.deb
+sudo apt install ./AutoCase_1.3.0_amd64.deb
 ```
 
    El paquete instala la aplicación en `/opt/autocase/AutoCase`, crea el
@@ -175,12 +175,16 @@ red institucional o VPN.
 1. Elige el tipo de caso y escribe el identificador del **caso padre**.
 2. Agrega los registros a mano, o usa **Plantilla** para bajar el Excel de
    ejemplo y **Cargar Excel** para subirlo lleno.
-3. Presiona **Continuar**. Se abre Chrome y los registros se procesan en orden.
+3. Presiona **Continuar**. La interfaz queda acoplada a la mitad derecha de la
+   pantalla y Chrome se abre en la mitad izquierda, ambos a toda la altura
+   útil (Windows). Los registros se procesan en orden.
    Al entrar a Requerimientos o Incidentes, el listado se configura
    automáticamente en **1000 casos por página** para encontrar el caso padre
    aunque haya muchos registros.
 4. El botón **Acerca de** (o la tecla `F1`) abre la ventana con la descripción
    del programa, la versión y el creador **Nilson Daniel Botero Alzate**.
+5. La aplicación recuerda el tipo de caso seleccionado y la última carpeta
+   usada en los diálogos de archivo.
 
 ### La plantilla de Excel
 
@@ -200,6 +204,8 @@ sin problema.
 
 - Cada fila muestra su estado; el panel superior indica procesados, completados,
   fallidos, pendientes, tiempo transcurrido y última acción.
+- La lista se desplaza automáticamente para mantener visible el registro activo
+  y el siguiente pendiente cuando el lote es más largo que la ventana.
 - El botón **Cancelar** solicita la detención; la operación web en curso termina,
   el navegador se cierra y la ventana se cierra automáticamente al finalizar.
 - Si hay registros con el mismo CI y asunto (comparando sin distinguir
@@ -216,6 +222,25 @@ sin problema.
   completados, fallidos, cancelados y pendientes. El botón **Reintentar
   fallidos y pendientes** vuelve a intentar las filas que no quedaron
   completadas (por ejemplo, si se perdió la sesión a mitad del lote).
+- El botón **Exportar resultados** guarda un archivo Excel con el número de
+  fila, CI, asunto y estado final de cada registro.
+- En Windows se emite un aviso breve y parpadea el botón de la aplicación en la
+  barra de tareas al terminar el lote.
+
+### Actualización automática (Windows)
+
+Al abrir la interfaz, AutoCase consulta en segundo plano si hay una versión más
+reciente publicada. Si existe, muestra el botón **Actualizar a vX.Y.Z**, descarga
+el instalador y ofrece ejecutarlo (la aplicación se cierra para completar la
+instalación). Mientras haya una automatización en curso no permite actualizar.
+
+La consulta usa GitHub Releases. Como el repositorio es privado, para que la
+comprobación funcione sin intervención se debe configurar el token de solo
+lectura en la variable de entorno `AUTOCASE_GITHUB_TOKEN` (o `GITHUB_TOKEN`), o
+apuntar `AUTOCASE_UPDATE_URL` a un manifiesto público con el mismo formato de
+la API de GitHub (`tag_name` y `assets`). Sin acceso a la consulta, el aviso se
+omite silenciosamente. Para desactivar la búsqueda automática se puede definir
+`AUTOCASE_SIN_ACTUALIZACIONES=1`.
 
 ---
 
@@ -233,6 +258,9 @@ La carpeta base de `logs/` es la del ejecutable (o la del proyecto al correr
 desde el código) y, si no permite escritura, se usa la carpeta de datos del
 usuario: `%LOCALAPPDATA%\AutoCase` en Windows o `~/.local/share/AutoCase`
 (`$XDG_DATA_HOME/AutoCase`) en Linux.
+
+La preferencia de tipo de caso y última carpeta se guarda en
+`preferencias.json` dentro de la carpeta de datos del usuario.
 
 **Modo diagnóstico:** `ARANDA_MODO_DIAGNOSTICO=1` mantiene Chrome abierto tras
 un error para poder inspeccionar el estado del navegador antes de cerrar.
@@ -269,7 +297,7 @@ Para generar también el instalador (requiere NSIS 3 instalado):
 ```
 
 Esto reconstruye `dist\AutoCase.exe` y crea
-`dist\AutoCase-Setup-1.2.0.exe`. El script del instalador está en
+`dist\AutoCase-Setup-1.3.0.exe`. El script del instalador está en
 `installer\AutoCase.nsi` y registra la entrada **AutoCase** en Aplicaciones
 instaladas con el editor **Nilson Daniel Botero Alzate**.
 
@@ -288,7 +316,7 @@ bash build_linux.sh
 Genera:
 
 - `dist/AutoCase-linux-x86_64` — ejecutable portable.
-- `dist/AutoCase_1.2.0_amd64.deb` — instalador para Debian/Ubuntu.
+- `dist/AutoCase_1.3.0_amd64.deb` — instalador para Debian/Ubuntu.
 
 El flujo `.github/workflows/build-linux.yml` ejecuta estas pruebas y compila
 automáticamente ambos archivos en Ubuntu cuando se publica una etiqueta `v*`,
@@ -316,6 +344,6 @@ Luego etiqueta el commit y sube la etiqueta; el flujo de Linux adjunta el
 `.deb` y el portable Linux, y los archivos de Windows se adjuntan al release:
 
 ```powershell
-git tag -a v1.2.0 -m "v1.2.0"
-git push origin v1.2.0
+git tag -a v1.3.0 -m "v1.3.0"
+git push origin v1.3.0
 ```

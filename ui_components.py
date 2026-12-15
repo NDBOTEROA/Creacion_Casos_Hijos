@@ -11,6 +11,31 @@ def limitar_longitud(propuesta: str, maximo: int) -> bool:
     return len(propuesta) <= maximo
 
 
+def calcular_scroll_para_fila(
+    y_fila: float,
+    alto_fila: float,
+    scroll_actual: float,
+    alto_visible: float,
+    alto_contenido: float,
+    margen: float = 8.0,
+) -> float | None:
+    """Calcula la fracción `yview_moveto` para mostrar una fila completa.
+
+    Devuelve `None` si la fila ya está completamente visible o si el contenido
+    cabe entero en la ventana. Si está oculta, la centra en la vista.
+    """
+    if alto_visible <= 0 or alto_contenido <= alto_visible:
+        return None
+    inicio_visible = scroll_actual + margen
+    fin_visible = scroll_actual + alto_visible - margen
+    if y_fila >= inicio_visible and y_fila + alto_fila <= fin_visible:
+        return None
+    max_scroll = max(0.0, alto_contenido - alto_visible)
+    objetivo = y_fila + alto_fila / 2 - alto_visible / 2
+    objetivo = max(0.0, min(objetivo, max_scroll))
+    return objetivo / alto_contenido
+
+
 class CasoPadrePanel:
     """Agrupa el estado y los controles del caso padre."""
 
@@ -130,6 +155,18 @@ class ControladorAutomatizacion:
         caso_padre: str = "",
     ) -> None:
         self.eventos.put(("excel", casos, error, caso_padre))
+
+    def notificar_actualizacion(self, actualizacion: Any) -> None:
+        self.eventos.put(("actualizacion", actualizacion))
+
+    def notificar_actualizacion_progreso(self, descargado: int, total: int) -> None:
+        self.eventos.put(("actualizacion_progreso", descargado, total))
+
+    def notificar_actualizacion_lista(self, ruta: Any) -> None:
+        self.eventos.put(("actualizacion_lista", ruta))
+
+    def notificar_actualizacion_error(self, mensaje: str) -> None:
+        self.eventos.put(("actualizacion_error", mensaje))
 
     def extraer_eventos(self) -> Iterator[tuple[Any, ...]]:
         while True:
