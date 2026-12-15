@@ -53,7 +53,7 @@ Dependencias instaladas:
 
 | Paquete | Para qué sirve |
 |---|---|
-| `selenium` | Controla Chrome. Incluye Selenium Manager para gestionar ChromeDriver automáticamente. |
+| `selenium` | Controla Chrome. |
 | `openpyxl` | Lee y genera la plantilla de Excel. |
 | `Pillow` | Carga el logo y las animaciones de la interfaz. |
 
