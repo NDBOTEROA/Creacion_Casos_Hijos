@@ -56,6 +56,10 @@ MODO_DIAGNOSTICO = os.getenv("ARANDA_MODO_DIAGNOSTICO", "").strip().lower() in {
 
 def crear_driver() -> tuple[webdriver.Chrome, str]:
     """Crea un Chrome con perfil temporal limpio; devuelve (driver, ruta_perfil)."""
+    # Usar siempre el Chrome instalado y actualizado del equipo: Selenium
+    # Manager solo descarga el controlador compatible, nunca un navegador.
+    os.environ["SE_AVOID_BROWSER_DOWNLOAD"] = "true"
+    os.environ.setdefault("SE_AVOID_STATS", "true")
     perfil_temporal = tempfile.mkdtemp(prefix="aranda_chrome_")
     opciones = Options()
     opciones.add_argument(f"--user-data-dir={perfil_temporal}")

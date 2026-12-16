@@ -10,7 +10,7 @@ Unicode true
 
 !define APP_NAME "AutoCase"
 !ifndef APP_VERSION
-!define APP_VERSION "1.4.1"
+!define APP_VERSION "1.4.2"
 !endif
 !define APP_PUBLISHER "Nilson Daniel Botero Alzate"
 !define APP_EXE "AutoCase.exe"

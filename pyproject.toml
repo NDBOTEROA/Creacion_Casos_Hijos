@@ -4,13 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "autocase"
-version = "1.4.1"
+version = "1.4.2"
 description = "AutoCase — automatización de casos hijos en Aranda"
 requires-python = ">=3.11"
 dependencies = [
-    "openpyxl>=3.1,<4",
-    "Pillow>=10.0,<13",
-    "selenium>=4.20,<5",
+    "openpyxl>=3.1.5,<4",
+    "Pillow>=13.0,<14",
+    "selenium>=4.55,<5",
 ]
 
 [tool.setuptools]

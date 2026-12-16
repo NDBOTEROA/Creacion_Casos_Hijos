@@ -20,6 +20,10 @@ class EmpaquetadoWindowsTests(unittest.TestCase):
         self.assertIn("main_windows.spec", script)
         self.assertIn("Compress-Archive", script)
         self.assertIn("dist\\AutoCase\\AutoCase.exe", script)
+        self.assertIn("OpenSSL", script)
+        self.assertIn("3.5.10", script)
+        self.assertIn("generar_sbom.py", script)
+        self.assertIn("SHA256SUMS", script)
         self.assertNotIn("--onefile", script)
 
         # El spec de Linux sigue siendo de archivo único y no se modificó.
@@ -36,7 +40,7 @@ class EmpaquetadoWindowsTests(unittest.TestCase):
         version = re.search(
             r'^VERSION = "([^"]+)"', _leer("recursos.py"), re.MULTILINE
         ).group(1)
-        self.assertEqual(version, "1.4.1")
+        self.assertEqual(version, "1.4.2")
         numero = tuple(int(p) for p in version.split(".")) + (0,)
         info = _leer("version_info.txt")
         self.assertIn(

@@ -4,12 +4,12 @@ Aplicación de escritorio para crear casos hijos de forma secuencial en Aranda.
 La interfaz (Tkinter) recibe el caso padre y la lista de registros; el navegador
 hace el resto y se cierra automáticamente al finalizar cada lote.
 
-**Versión 1.4.1** — descarga desde
+**Versión 1.4.2** — descarga desde
 [Releases](https://github.com/NDBOTEROA/Creacion_Casos_Hijos/releases/latest):
 
-- **Windows:** `AutoCase-Setup-1.4.1.exe` (instalador) o
-  `AutoCase-1.4.1-portable.zip` (portable).
-- **Linux (Debian/Ubuntu):** `AutoCase_1.4.1_amd64.deb` (instalador) o
+- **Windows:** `AutoCase-Setup-1.4.2.exe` (instalador) o
+  `AutoCase-1.4.2-portable.zip` (portable).
+- **Linux (Debian/Ubuntu):** `AutoCase_1.4.2_amd64.deb` (instalador) o
   `AutoCase-linux-x86_64` (portable).
 
 Creado por **Nilson Daniel Botero Alzate**.
@@ -28,7 +28,7 @@ Creado por **Nilson Daniel Botero Alzate**.
 
 ## 2. Instalación y uso del ejecutable (recomendado)
 
-1. Descarga `AutoCase-Setup-1.4.1.exe` del release más reciente y ejecútalo.
+1. Descarga `AutoCase-Setup-1.4.2.exe` del release más reciente y ejecútalo.
    Se instala por usuario en `%LOCALAPPDATA%\Programs\AutoCase`, sin pedir
    permisos de administrador, y crea el acceso directo **AutoCase** en el menú
    Inicio. El **acceso directo en el escritorio** viene preseleccionado en la
@@ -42,7 +42,7 @@ Creado por **Nilson Daniel Botero Alzate**.
    dependencias). Mantén ambos juntos y no separes el `.exe`. El inicio es casi
    inmediato porque no se descomprime nada en `%TEMP%` cada vez.
 4. También puedes usar la versión portable: descarga
-   `AutoCase-1.4.1-portable.zip`, extráelo completo en una carpeta con permisos
+   `AutoCase-1.4.2-portable.zip`, extráelo completo en una carpeta con permisos
    de escritura (por ejemplo `Documentos\CasosHijos`) y ejecuta
    `AutoCase\AutoCase.exe`; allí se crearán `logs\` y las capturas de error. Si
    la carpeta no permite escritura, los registros van a
@@ -62,10 +62,10 @@ Excel; termina con `RESULTADO: OK`.
 
 ## 3. Instalación en Linux (Debian/Ubuntu)
 
-1. Descarga `AutoCase_1.4.1_amd64.deb` del release más reciente e instálalo:
+1. Descarga `AutoCase_1.4.2_amd64.deb` del release más reciente e instálalo:
 
 ```bash
-sudo apt install ./AutoCase_1.4.1_amd64.deb
+sudo apt install ./AutoCase_1.4.2_amd64.deb
 ```
 
    El paquete instala la aplicación en `/opt/autocase/AutoCase`, crea el
@@ -313,10 +313,12 @@ Las esperas de la automatización se pueden ajustar con variables de entorno
 
 ### Windows
 
-Instala PyInstaller en el entorno del proyecto y compila:
+Para compilar en Windows usa **Python 3.14.11 o superior** (incluye OpenSSL
+3.5.10; el script de compilación rechaza versiones anteriores de OpenSSL).
+Instala las dependencias fijadas del proyecto y PyInstaller:
 
 ```powershell
-python -m pip install pyinstaller
+python -m pip install -r requirements.txt pyinstaller
 python -m PyInstaller --noconfirm main_windows.spec
 ```
 
@@ -337,10 +339,42 @@ instalado):
 ```
 
 Esto reconstruye `dist\AutoCase\` y crea
-`dist\AutoCase-1.4.1-portable.zip` y `dist\AutoCase-Setup-1.4.1.exe`. El script
-del instalador está en `installer\AutoCase.nsi` y registra la entrada
-**AutoCase** en Aplicaciones instaladas con el editor **Nilson Daniel Botero
-Alzate**.
+`dist\AutoCase-1.4.2-portable.zip`, `dist\AutoCase-Setup-1.4.2.exe`,
+`dist\AutoCase-1.4.2-SBOM.cdx.json` y `dist\SHA256SUMS-1.4.2.txt`. Antes de
+compilar comprueba que el Python usado tenga OpenSSL 3.5.10 o superior y,
+después, verifica el `libssl-3.dll` empaquetado. Si necesitas indicar un
+intérprete concreto (por ejemplo un entorno virtual), define `AUTOCASE_PYTHON`
+con la ruta de `python.exe`. El script del instalador está en
+`installer\AutoCase.nsi` y registra la entrada **AutoCase** en Aplicaciones
+instaladas con el editor **Nilson Daniel Botero Alzate**.
+
+### Seguridad e integridad (Windows)
+
+- **Dependencias fijadas:** `requirements.txt` fija las versiones exactas de
+  `openpyxl`, `Pillow` y `selenium`; conviene revisarlas y actualizarlas en cada
+  versión.
+- **OpenSSL actualizado:** el paquete se compila con Python 3.14.11+ para
+  Windows, que incorpora OpenSSL 3.5.10 con las correcciones de seguridad de la
+  rama 3.5. El script de compilación falla si OpenSSL es anterior a 3.5.10.
+- **SBOM:** cada compilación genera un inventario CycloneDX
+  (`AutoCase-<versión>-SBOM.cdx.json`) con los paquetes de Python y los
+  componentes nativos (Python, OpenSSL, Tcl/Tk y Selenium Manager).
+- **Sumas SHA-256:** el release publica `SHA256SUMS-<versión>.txt`. Para
+  verificar una descarga:
+  `Get-FileHash .\AutoCase-Setup-1.4.2.exe -Algorithm SHA256`.
+- **Instalación sin elevación:** el instalador usa `asInvoker` y se instala por
+  usuario en `%LOCALAPPDATA%\Programs\AutoCase`. No requiere administrador y el
+  actualizador se ejecuta con el mismo usuario, nunca elevado. La carpeta de
+  instalación es propiedad del usuario que instala, como corresponde a una
+  instalación por usuario.
+- **Selenium Manager:** AutoCase usa el Chrome/Chromium instalado y actualizado
+  del equipo (`SE_AVOID_BROWSER_DOWNLOAD=true`) y no le permite descargar un
+  navegador; solo obtiene el controlador compatible mediante HTTPS. Además
+  desactiva el envío de estadísticas (`SE_AVOID_STATS=true`).
+- **Firma Authenticode:** el ejecutable y el instalador todavía no están
+  firmados digitalmente; por eso SmartScreen puede advertir al abrirlos. La
+  verificación de integridad por ahora se apoya en HTTPS de GitHub Releases y
+  en las sumas SHA-256 publicadas.
 
 ### Linux (Debian/Ubuntu)
 
@@ -357,7 +391,7 @@ bash build_linux.sh
 Genera:
 
 - `dist/AutoCase-linux-x86_64` — ejecutable portable.
-- `dist/AutoCase_1.4.1_amd64.deb` — instalador para Debian/Ubuntu.
+- `dist/AutoCase_1.4.2_amd64.deb` — instalador para Debian/Ubuntu.
 
 El flujo `.github/workflows/build-linux.yml` ejecuta estas pruebas y compila
 automáticamente ambos archivos en Ubuntu cuando se publica una etiqueta `v*`,
@@ -385,6 +419,6 @@ Luego etiqueta el commit y sube la etiqueta; el flujo de Linux adjunta el
 `.deb` y el portable Linux, y los archivos de Windows se adjuntan al release:
 
 ```powershell
-git tag -a v1.4.1 -m "v1.4.1"
-git push origin v1.4.1
+git tag -a v1.4.2 -m "v1.4.2"
+git push origin v1.4.2
 ```
