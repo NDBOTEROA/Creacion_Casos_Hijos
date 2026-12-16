@@ -4,12 +4,12 @@ Aplicación de escritorio para crear casos hijos de forma secuencial en Aranda.
 La interfaz (Tkinter) recibe el caso padre y la lista de registros; el navegador
 hace el resto y se cierra automáticamente al finalizar cada lote.
 
-**Versión 1.3.1** — descarga desde
+**Versión 1.3.2** — descarga desde
 [Releases](https://github.com/NDBOTEROA/Creacion_Casos_Hijos/releases/latest):
 
-- **Windows:** `AutoCase-Setup-1.3.1.exe` (instalador) o `AutoCase.exe`
+- **Windows:** `AutoCase-Setup-1.3.2.exe` (instalador) o `AutoCase.exe`
   (portable).
-- **Linux (Debian/Ubuntu):** `AutoCase_1.3.1_amd64.deb` (instalador) o
+- **Linux (Debian/Ubuntu):** `AutoCase_1.3.2_amd64.deb` (instalador) o
   `AutoCase-linux-x86_64` (portable).
 
 Creado por **Nilson Daniel Botero Alzate**.
@@ -28,7 +28,7 @@ Creado por **Nilson Daniel Botero Alzate**.
 
 ## 2. Instalación y uso del ejecutable (recomendado)
 
-1. Descarga `AutoCase-Setup-1.3.1.exe` del release más reciente y ejecútalo.
+1. Descarga `AutoCase-Setup-1.3.2.exe` del release más reciente y ejecútalo.
    Se instala por usuario en `%LOCALAPPDATA%\Programs\AutoCase`, sin pedir
    permisos de administrador, y crea el acceso directo **AutoCase** en el menú
    Inicio. En **Configuración → Aplicaciones → Aplicaciones instaladas** (o
@@ -54,10 +54,10 @@ Excel; termina con `RESULTADO: OK`.
 
 ## 3. Instalación en Linux (Debian/Ubuntu)
 
-1. Descarga `AutoCase_1.3.1_amd64.deb` del release más reciente e instálalo:
+1. Descarga `AutoCase_1.3.2_amd64.deb` del release más reciente e instálalo:
 
 ```bash
-sudo apt install ./AutoCase_1.3.1_amd64.deb
+sudo apt install ./AutoCase_1.3.2_amd64.deb
 ```
 
    El paquete instala la aplicación en `/opt/autocase/AutoCase`, crea el
@@ -297,7 +297,7 @@ Para generar también el instalador (requiere NSIS 3 instalado):
 ```
 
 Esto reconstruye `dist\AutoCase.exe` y crea
-`dist\AutoCase-Setup-1.3.1.exe`. El script del instalador está en
+`dist\AutoCase-Setup-1.3.2.exe`. El script del instalador está en
 `installer\AutoCase.nsi` y registra la entrada **AutoCase** en Aplicaciones
 instaladas con el editor **Nilson Daniel Botero Alzate**.
 
@@ -316,7 +316,7 @@ bash build_linux.sh
 Genera:
 
 - `dist/AutoCase-linux-x86_64` — ejecutable portable.
-- `dist/AutoCase_1.3.1_amd64.deb` — instalador para Debian/Ubuntu.
+- `dist/AutoCase_1.3.2_amd64.deb` — instalador para Debian/Ubuntu.
 
 El flujo `.github/workflows/build-linux.yml` ejecuta estas pruebas y compila
 automáticamente ambos archivos en Ubuntu cuando se publica una etiqueta `v*`,
@@ -344,6 +344,6 @@ Luego etiqueta el commit y sube la etiqueta; el flujo de Linux adjunta el
 `.deb` y el portable Linux, y los archivos de Windows se adjuntan al release:
 
 ```powershell
-git tag -a v1.3.1 -m "v1.3.1"
-git push origin v1.3.1
+git tag -a v1.3.2 -m "v1.3.2"
+git push origin v1.3.2
 ```

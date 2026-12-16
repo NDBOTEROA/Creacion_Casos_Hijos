@@ -1,4 +1,5 @@
 import unittest
+from pathlib import Path
 
 from ui_components import ControladorAutomatizacion, RegistrosPanel
 
@@ -63,6 +64,19 @@ class ControladorAutomatizacionTests(unittest.TestCase):
         self.assertTrue(controlador.cancel_event.is_set())
         controlador.reiniciar()
         self.assertFalse(controlador.cancel_event.is_set())
+
+
+class InterfazProgresoTests(unittest.TestCase):
+    def test_actualiza_estado_con_la_variable_correcta(self):
+        fuente = Path("ui.py").read_text(encoding="utf-8")
+        self.assertNotIn("symbolo", fuente)
+        self.assertIn("text=simbolo, fg=color", fuente)
+
+    def test_cola_de_eventos_protegida_y_reprogramada(self):
+        fuente = Path("ui.py").read_text(encoding="utf-8")
+        self.assertIn("def _procesar_evento_ui", fuente)
+        self.assertIn("No se pudo procesar un evento de la interfaz", fuente)
+        self.assertIn("ventana.after(200, _procesar_cola_ui)", fuente)
 
 
 if __name__ == "__main__":

@@ -2,6 +2,7 @@ import os
 import threading
 import time
 import tkinter as tk
+import traceback
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 from typing import Callable, TypedDict
@@ -385,6 +386,9 @@ def seleccionar_caso_padre(
     etiqueta_contador: ttk.Label | None = None
     etiqueta_progreso: tk.Label | None = None
     etiqueta_ultima_accion: tk.Label | None = None
+    etiqueta_tiempo: tk.Label | None = None
+    barra_progreso: ttk.Progressbar | None = None
+    estadisticas_widgets: dict[str, tk.Label] = {}
     proceso_iniciado = False
     proceso_activo = [False]
     cierre_pendiente = [False]
@@ -456,7 +460,7 @@ def seleccionar_caso_padre(
             return
         fila = filas[indice]
         simbolo, color = registros_panel.actualizar_estado(indice, estado)
-        fila["status_widget"].configure(text=symbolo, fg=color)
+        fila["status_widget"].configure(text=simbolo, fg=color)
         aplicar_filtro()
         actualizar_panel_progreso()
         if estado == "procesando":
@@ -491,6 +495,7 @@ def seleccionar_caso_padre(
         ventana.after_idle(lambda i=indice: desplazar_fila_a_visible(i))
 
     def actualizar_panel_progreso() -> None:
+        total = len(filas)
         estados = [fila["status"] for fila in filas]
         completados = estados.count("completado")
         fallidos = estados.count("fallido")
@@ -498,16 +503,26 @@ def seleccionar_caso_padre(
         pendientes = estados.count("pendiente")
         en_curso = estados.count("procesando")
         procesados = completados + fallidos + cancelados + en_curso
+        valores = {
+            "procesados": f"{procesados} / {total}",
+            "completados": str(completados),
+            "fallidos": str(fallidos),
+            "en_curso": str(en_curso),
+            "pendientes": str(pendientes),
+            "cancelados": str(cancelados),
+        }
+        for clave, valor in valores.items():
+            widget = estadisticas_widgets.get(clave)
+            if widget is not None:
+                widget.configure(text=valor)
         if etiqueta_progreso is not None:
             etiqueta_progreso.configure(
-                text=(
-                    f"Procesados: {procesados} / {len(filas)}     "
-                    f"Completados: {completados}     Fallidos: {fallidos}     "
-                    f"En curso: {en_curso}     Pendientes: {pendientes}     "
-                    f"Cancelados: {cancelados}     "
-                    f"Tiempo: {_tiempo_transcurrido()}"
-                )
+                text=f"Progreso del lote · {procesados} de {total} procesados"
             )
+        if barra_progreso is not None:
+            barra_progreso.configure(maximum=max(total, 1), value=procesados)
+        if etiqueta_tiempo is not None:
+            etiqueta_tiempo.configure(text=f"Tiempo: {_tiempo_transcurrido()}")
         if etiqueta_ultima_accion is not None:
             etiqueta_ultima_accion.configure(text=f"Última acción: {accion_actual[0]}")
 
@@ -1429,108 +1444,133 @@ def seleccionar_caso_padre(
             _widgets_paso_03["desc"].configure(text="Revisa el navegador.")
             _mini_badge_03.configure(text="✗", bg=COLORS["danger"])
 
-    def _procesar_cola_ui() -> None:
-        if not ventana.winfo_exists():
-            return
-        while True:
-            evento = next(controlador.extraer_eventos(), None)
-            if evento is None:
-                break
-            if evento[0] == "fin":
-                proceso_activo[0] = False
-                accion_actual[0] = "Proceso finalizado"
-                actualizar_panel_progreso()
-                exito_global = bool(filas) and all(
-                    fila["status"] == "completado" for fila in filas
-                )
-                _detener_animacion_paso_03(exito_global)
-                if cierre_pendiente[0]:
-                    ventana.destroy()
-                    return
-                _avisar_fin_escritorio(ventana)
-                mostrar_resumen_final(
-                    evento[1], evento[2] if len(evento) > 2 else None
-                )
-            elif evento[0] == "estado":
-                actualizar_estado_fila(evento[1], evento[2], evento[3])
-            elif evento[0] == "progreso":
-                accion_actual[0] = evento[1]
-                actualizar_panel_progreso()
-            elif evento[0] == "excel":
-                terminar_carga_excel(
-                    evento[1], evento[2], evento[3] if len(evento) > 3 else ""
-                )
-            elif evento[0] == "actualizacion":
-                info = evento[1]
-                if info is not None:
-                    actualizacion_disponible[0] = info
-                    if boton_actualizar is not None:
-                        boton_actualizar.configure(
-                            text=f"Actualizar a v{info.version}"
-                        )
-                        boton_actualizar.state(["!disabled"])
-                        if boton_acerca is not None:
-                            boton_actualizar.pack(
-                                side="left", padx=(0, 10), before=boton_acerca
-                            )
-                        else:
-                            boton_actualizar.pack(side="left", padx=(0, 10))
-            elif evento[0] == "actualizacion_progreso":
-                descargado, total = evento[1], evento[2]
-                if total and total > 0:
-                    porcentaje = min(100, int(descargado * 100 / total))
-                    actualizar_estado(
-                        f"Descargando actualización… {porcentaje}%", "muted"
+    def _procesar_evento_ui(evento: tuple) -> bool:
+        """Procesa un evento; devuelve False si la ventana debe cerrarse."""
+        if evento[0] == "fin":
+            proceso_activo[0] = False
+            if tarea_reloj[0] is not None:
+                try:
+                    ventana.after_cancel(tarea_reloj[0])
+                except tk.TclError:
+                    pass
+                tarea_reloj[0] = None
+            accion_actual[0] = "Proceso finalizado"
+            actualizar_panel_progreso()
+            exito_global = bool(filas) and all(
+                fila["status"] == "completado" for fila in filas
+            )
+            _detener_animacion_paso_03(exito_global)
+            if cierre_pendiente[0]:
+                ventana.destroy()
+                return False
+            _avisar_fin_escritorio(ventana)
+            mostrar_resumen_final(
+                evento[1], evento[2] if len(evento) > 2 else None
+            )
+        elif evento[0] == "estado":
+            actualizar_estado_fila(evento[1], evento[2], evento[3])
+        elif evento[0] == "progreso":
+            accion_actual[0] = evento[1]
+            actualizar_panel_progreso()
+        elif evento[0] == "excel":
+            terminar_carga_excel(
+                evento[1], evento[2], evento[3] if len(evento) > 3 else ""
+            )
+        elif evento[0] == "actualizacion":
+            info = evento[1]
+            if info is not None:
+                actualizacion_disponible[0] = info
+                if boton_actualizar is not None:
+                    boton_actualizar.configure(
+                        text=f"Actualizar a v{info.version}"
                     )
-                else:
-                    actualizar_estado("Descargando actualización…", "muted")
-            elif evento[0] == "actualizacion_lista":
-                descargando_actualizacion[0] = False
-                ruta = evento[1]
-                if messagebox.askyesno(
-                    "Instalar actualización",
-                    "La actualización se descargó correctamente.\n\n"
-                    "Se abrirá el instalador y AutoCase se cerrará para "
-                    "completarla. ¿Continuar?",
-                    parent=ventana,
-                ):
-                    try:
-                        lanzar_instalador(ruta)
-                    except Exception:
-                        if boton_actualizar is not None:
-                            boton_actualizar.state(["!disabled"])
-                        messagebox.showerror(
-                            "Actualización",
-                            "No se pudo abrir el instalador descargado.",
-                            parent=ventana,
-                        )
-                        actualizar_estado(
-                            "No se pudo iniciar el instalador.", "danger"
+                    boton_actualizar.state(["!disabled"])
+                    if boton_acerca is not None:
+                        boton_actualizar.pack(
+                            side="left", padx=(0, 10), before=boton_acerca
                         )
                     else:
-                        actualizar_estado("Abriendo el instalador…", "success")
-                        ventana.after(250, ventana.destroy)
-                        return
-                else:
+                        boton_actualizar.pack(side="left", padx=(0, 10))
+        elif evento[0] == "actualizacion_progreso":
+            descargado, total = evento[1], evento[2]
+            if total and total > 0:
+                porcentaje = min(100, int(descargado * 100 / total))
+                actualizar_estado(
+                    f"Descargando actualización… {porcentaje}%", "muted"
+                )
+            else:
+                actualizar_estado("Descargando actualización…", "muted")
+        elif evento[0] == "actualizacion_lista":
+            descargando_actualizacion[0] = False
+            ruta = evento[1]
+            if messagebox.askyesno(
+                "Instalar actualización",
+                "La actualización se descargó correctamente.\n\n"
+                "Se abrirá el instalador y AutoCase se cerrará para "
+                "completarla. ¿Continuar?",
+                parent=ventana,
+            ):
+                try:
+                    lanzar_instalador(ruta)
+                except Exception:
                     if boton_actualizar is not None:
                         boton_actualizar.state(["!disabled"])
-                    actualizar_estado("Actualización cancelada.", "muted")
-            elif evento[0] == "actualizacion_error":
-                descargando_actualizacion[0] = False
+                    messagebox.showerror(
+                        "Actualización",
+                        "No se pudo abrir el instalador descargado.",
+                        parent=ventana,
+                    )
+                    actualizar_estado(
+                        "No se pudo iniciar el instalador.", "danger"
+                    )
+                else:
+                    actualizar_estado("Abriendo el instalador…", "success")
+                    ventana.after(250, ventana.destroy)
+                    return False
+            else:
                 if boton_actualizar is not None:
                     boton_actualizar.state(["!disabled"])
-                messagebox.showerror(
-                    "Actualización",
-                    evento[1]
-                    if len(evento) > 1
-                    else "No se pudo descargar la actualización.",
-                    parent=ventana,
-                )
-                actualizar_estado("No se pudo descargar la actualización.", "danger")
+                actualizar_estado("Actualización cancelada.", "muted")
+        elif evento[0] == "actualizacion_error":
+            descargando_actualizacion[0] = False
+            if boton_actualizar is not None:
+                boton_actualizar.state(["!disabled"])
+            messagebox.showerror(
+                "Actualización",
+                evento[1]
+                if len(evento) > 1
+                else "No se pudo descargar la actualización.",
+                parent=ventana,
+            )
+            actualizar_estado("No se pudo descargar la actualización.", "danger")
+        return True
+
+    def _procesar_cola_ui() -> None:
         try:
-            ventana.after(200, _procesar_cola_ui)
+            if not ventana.winfo_exists():
+                return
         except tk.TclError:
             return
+        try:
+            while True:
+                evento = next(controlador.extraer_eventos(), None)
+                if evento is None:
+                    break
+                try:
+                    if not _procesar_evento_ui(evento):
+                        return
+                except Exception:
+                    # Un error en un evento no debe detener la cola: si se
+                    # detuviera, los contadores y el resumen final quedarían
+                    # congelados aunque el reloj siguiera avanzando.
+                    print("No se pudo procesar un evento de la interfaz:")
+                    traceback.print_exc()
+        finally:
+            try:
+                if ventana.winfo_exists():
+                    ventana.after(200, _procesar_cola_ui)
+            except tk.TclError:
+                pass
 
     ventana.after(200, _procesar_cola_ui)
 
@@ -1823,20 +1863,84 @@ def seleccionar_caso_padre(
     filtro_ci.trace_add("write", aplicar_filtro)
     filtro_estado.trace_add("write", aplicar_filtro)
 
-    panel_progreso = tk.Frame(tarjeta_detalles, bg=COLORS["surface_alt"])
-    panel_progreso.grid(row=4, column=0, sticky="ew", padx=20, pady=(0, 8))
+    panel_progreso = tk.Frame(
+        tarjeta_detalles,
+        bg=COLORS["surface_alt"],
+        highlightthickness=1,
+        highlightbackground=COLORS["line"],
+    )
+    panel_progreso.grid(row=4, column=0, sticky="ew", padx=20, pady=(0, 10))
+
+    encabezado_progreso = tk.Frame(panel_progreso, bg=COLORS["surface_alt"])
+    encabezado_progreso.pack(fill="x", padx=12, pady=(9, 6))
     etiqueta_progreso = tk.Label(
-        panel_progreso,
-        text="",
+        encabezado_progreso,
+        text="Progreso del lote",
         bg=COLORS["surface_alt"],
         fg=COLORS["ink"],
         font=(FONT, 9, "bold"),
         anchor="w",
     )
-    etiqueta_progreso.pack(fill="x", padx=12, pady=(8, 2))
+    etiqueta_progreso.pack(side="left")
+    etiqueta_tiempo = tk.Label(
+        encabezado_progreso,
+        text="Tiempo: 00:00",
+        bg=COLORS["surface_alt"],
+        fg=COLORS["muted"],
+        font=(FONT, 9, "bold"),
+        anchor="e",
+    )
+    etiqueta_tiempo.pack(side="right")
+
+    fila_estadisticas = tk.Frame(panel_progreso, bg=COLORS["surface_alt"])
+    fila_estadisticas.pack(fill="x", padx=12)
+    for clave, titulo, color_valor in (
+        ("procesados", "Procesados", COLORS["primary_dark"]),
+        ("completados", "Completados", COLORS["success"]),
+        ("fallidos", "Fallidos", COLORS["danger"]),
+        ("en_curso", "En curso", COLORS["warning"]),
+        ("pendientes", "Pendientes", COLORS["muted"]),
+        ("cancelados", "Cancelados", COLORS["muted"]),
+    ):
+        tarjeta_estadistica = tk.Frame(
+            fila_estadisticas,
+            bg=COLORS["surface"],
+            highlightthickness=1,
+            highlightbackground=COLORS["line"],
+        )
+        tarjeta_estadistica.pack(
+            side="left", fill="x", expand=True, padx=(0, 6)
+        )
+        valor_estadistica = tk.Label(
+            tarjeta_estadistica,
+            text="0",
+            bg=COLORS["surface"],
+            fg=color_valor,
+            font=(FONT, 12, "bold"),
+            anchor="w",
+        )
+        valor_estadistica.pack(fill="x", padx=9, pady=(5, 0))
+        tk.Label(
+            tarjeta_estadistica,
+            text=titulo,
+            bg=COLORS["surface"],
+            fg=COLORS["muted"],
+            font=(FONT, 8),
+            anchor="w",
+        ).pack(fill="x", padx=9, pady=(0, 5))
+        estadisticas_widgets[clave] = valor_estadistica
+
+    barra_progreso = ttk.Progressbar(
+        panel_progreso,
+        mode="determinate",
+        style="Progress.Horizontal.TProgressbar",
+        maximum=1,
+        value=0,
+    )
+    barra_progreso.pack(fill="x", padx=12, pady=(8, 4))
     etiqueta_ultima_accion = tk.Label(
         panel_progreso,
-        text="",
+        text="Última acción: Esperando inicio",
         bg=COLORS["surface_alt"],
         fg=COLORS["muted"],
         font=(FONT, 9),
@@ -2009,6 +2113,15 @@ def _configurar_estilos(style: ttk.Style) -> None:
     style.map("Add.TButton", background=[("active", COLORS["primary_soft"])])
     style.configure("Status.TLabel", background=COLORS["app_bg"], foreground=COLORS["muted"], font=(FONT, 9))
     style.configure("Count.TLabel", background=COLORS["primary_soft"], foreground=COLORS["primary_dark"], padding=(9, 5), font=(FONT, 9, "bold"))
+    style.configure(
+        "Progress.Horizontal.TProgressbar",
+        troughcolor=COLORS["line"],
+        background=COLORS["primary"],
+        bordercolor=COLORS["line"],
+        lightcolor=COLORS["primary"],
+        darkcolor=COLORS["primary"],
+        thickness=8,
+    )
 
 
 def _crear_paso(parent: tk.Widget, numero: str, titulo: str, descripcion: str, activo: bool) -> dict:
