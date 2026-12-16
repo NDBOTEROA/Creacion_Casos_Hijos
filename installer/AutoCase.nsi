@@ -10,11 +10,11 @@ Unicode true
 
 !define APP_NAME "AutoCase"
 !ifndef APP_VERSION
-!define APP_VERSION "1.4.0"
+!define APP_VERSION "1.4.1"
 !endif
 !define APP_PUBLISHER "Nilson Daniel Botero Alzate"
 !define APP_EXE "AutoCase.exe"
-!define APP_SOURCE "..\dist\AutoCase.exe"
+!define APP_SOURCE "..\dist\AutoCase"
 !define APP_ICON "..\images\icon.ico"
 !define APP_URL "https://github.com/NDBOTEROA/Creacion_Casos_Hijos"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_NAME}"
@@ -55,7 +55,10 @@ Section "${APP_NAME}" SEC_APP
     SectionIn RO
     SetOutPath "$INSTDIR"
     SetOverwrite on
-    File "${APP_SOURCE}"
+    ; En instalaciones anteriores se copiaba un único AutoCase.exe. Se elimina
+    ; la carpeta _internal para no dejar archivos de la versión anterior.
+    RMDir /r "$INSTDIR\_internal"
+    File /r "${APP_SOURCE}\*.*"
     WriteUninstaller "$INSTDIR\Uninstall.exe"
 
     CreateDirectory "$SMPROGRAMS"

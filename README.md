@@ -4,12 +4,12 @@ Aplicación de escritorio para crear casos hijos de forma secuencial en Aranda.
 La interfaz (Tkinter) recibe el caso padre y la lista de registros; el navegador
 hace el resto y se cierra automáticamente al finalizar cada lote.
 
-**Versión 1.4.0** — descarga desde
+**Versión 1.4.1** — descarga desde
 [Releases](https://github.com/NDBOTEROA/Creacion_Casos_Hijos/releases/latest):
 
-- **Windows:** `AutoCase-Setup-1.4.0.exe` (instalador) o `AutoCase.exe`
-  (portable).
-- **Linux (Debian/Ubuntu):** `AutoCase_1.4.0_amd64.deb` (instalador) o
+- **Windows:** `AutoCase-Setup-1.4.1.exe` (instalador) o
+  `AutoCase-1.4.1-portable.zip` (portable).
+- **Linux (Debian/Ubuntu):** `AutoCase_1.4.1_amd64.deb` (instalador) o
   `AutoCase-linux-x86_64` (portable).
 
 Creado por **Nilson Daniel Botero Alzate**.
@@ -28,7 +28,7 @@ Creado por **Nilson Daniel Botero Alzate**.
 
 ## 2. Instalación y uso del ejecutable (recomendado)
 
-1. Descarga `AutoCase-Setup-1.4.0.exe` del release más reciente y ejecútalo.
+1. Descarga `AutoCase-Setup-1.4.1.exe` del release más reciente y ejecútalo.
    Se instala por usuario en `%LOCALAPPDATA%\Programs\AutoCase`, sin pedir
    permisos de administrador, y crea el acceso directo **AutoCase** en el menú
    Inicio. El **acceso directo en el escritorio** viene preseleccionado en la
@@ -38,13 +38,19 @@ Creado por **Nilson Daniel Botero Alzate**.
    **AutoCase**.
 2. La primera vez Windows SmartScreen puede advertir que el instalador no está
    firmado: **Más información → Ejecutar de todas formas**.
-3. También puedes usar `AutoCase.exe` de forma portable: guárdalo en una carpeta
-   con permisos de escritura (por ejemplo `Documentos\CasosHijos`); allí se
-   crearán `logs\` y las capturas de error. Si la carpeta no permite escritura,
-   los registros van a `%LOCALAPPDATA%\AutoCase`.
-4. Para comprobar la instalación sin abrir Aranda:
+3. La instalación guarda `AutoCase.exe` junto a su carpeta `_internal` (Python y
+   dependencias). Mantén ambos juntos y no separes el `.exe`. El inicio es casi
+   inmediato porque no se descomprime nada en `%TEMP%` cada vez.
+4. También puedes usar la versión portable: descarga
+   `AutoCase-1.4.1-portable.zip`, extráelo completo en una carpeta con permisos
+   de escritura (por ejemplo `Documentos\CasosHijos`) y ejecuta
+   `AutoCase\AutoCase.exe`; allí se crearán `logs\` y las capturas de error. Si
+   la carpeta no permite escritura, los registros van a
+   `%LOCALAPPDATA%\AutoCase`.
+5. Para comprobar la instalación sin abrir Aranda:
 
 ```powershell
+cd "$env:LOCALAPPDATA\Programs\AutoCase"
 .\AutoCase.exe --autoprueba
 ```
 
@@ -56,10 +62,10 @@ Excel; termina con `RESULTADO: OK`.
 
 ## 3. Instalación en Linux (Debian/Ubuntu)
 
-1. Descarga `AutoCase_1.4.0_amd64.deb` del release más reciente e instálalo:
+1. Descarga `AutoCase_1.4.1_amd64.deb` del release más reciente e instálalo:
 
 ```bash
-sudo apt install ./AutoCase_1.4.0_amd64.deb
+sudo apt install ./AutoCase_1.4.1_amd64.deb
 ```
 
    El paquete instala la aplicación en `/opt/autocase/AutoCase`, crea el
@@ -311,25 +317,30 @@ Instala PyInstaller en el entorno del proyecto y compila:
 
 ```powershell
 python -m pip install pyinstaller
-python -m PyInstaller --noconfirm main.spec
+python -m PyInstaller --noconfirm main_windows.spec
 ```
 
-El resultado es `dist\AutoCase.exe`, un archivo único que incluye Python, las
-dependencias, las imágenes de `images/`, y `selenium-manager.exe` (que gestiona
-ChromeDriver en tiempo de ejecución). `main.spec` define el ícono
-(`images/icon.ico`) y `version_info.txt` la versión que Windows muestra en las
-propiedades del archivo.
+El resultado es la carpeta `dist\AutoCase\` con `AutoCase.exe` y `_internal\`
+(Python, dependencias, imágenes de `images/` y `selenium-manager.exe`, que
+gestiona ChromeDriver en tiempo de ejecución). `main_windows.spec` usa el modo
+carpeta (*onedir*) para evitar que cada inicio descomprima archivos en `%TEMP%`,
+lo que también evita el error `Failed to load Python DLL` cuando el antivirus o
+un EDR bloquea esa extracción. El spec define el ícono (`images/icon.ico`) y
+`version_info.txt` la versión que Windows muestra en las propiedades del
+archivo.
 
-Para generar también el instalador (requiere NSIS 3 instalado):
+Para generar también el portable `.zip` y el instalador (requiere NSIS 3
+instalado):
 
 ```powershell
 .\build_installer.ps1
 ```
 
-Esto reconstruye `dist\AutoCase.exe` y crea
-`dist\AutoCase-Setup-1.4.0.exe`. El script del instalador está en
-`installer\AutoCase.nsi` y registra la entrada **AutoCase** en Aplicaciones
-instaladas con el editor **Nilson Daniel Botero Alzate**.
+Esto reconstruye `dist\AutoCase\` y crea
+`dist\AutoCase-1.4.1-portable.zip` y `dist\AutoCase-Setup-1.4.1.exe`. El script
+del instalador está en `installer\AutoCase.nsi` y registra la entrada
+**AutoCase** en Aplicaciones instaladas con el editor **Nilson Daniel Botero
+Alzate**.
 
 ### Linux (Debian/Ubuntu)
 
@@ -346,7 +357,7 @@ bash build_linux.sh
 Genera:
 
 - `dist/AutoCase-linux-x86_64` — ejecutable portable.
-- `dist/AutoCase_1.4.0_amd64.deb` — instalador para Debian/Ubuntu.
+- `dist/AutoCase_1.4.1_amd64.deb` — instalador para Debian/Ubuntu.
 
 El flujo `.github/workflows/build-linux.yml` ejecuta estas pruebas y compila
 automáticamente ambos archivos en Ubuntu cuando se publica una etiqueta `v*`,
@@ -360,7 +371,7 @@ Ejecuta las pruebas y la autoprueba:
 ```powershell
 python -m unittest discover -s tests -v
 python main.py --autoprueba
-.\dist\AutoCase.exe --autoprueba
+.\dist\AutoCase\AutoCase.exe --autoprueba
 ```
 
 En Linux:
@@ -374,6 +385,6 @@ Luego etiqueta el commit y sube la etiqueta; el flujo de Linux adjunta el
 `.deb` y el portable Linux, y los archivos de Windows se adjuntan al release:
 
 ```powershell
-git tag -a v1.4.0 -m "v1.4.0"
-git push origin v1.4.0
+git tag -a v1.4.1 -m "v1.4.1"
+git push origin v1.4.1
 ```
