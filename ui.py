@@ -20,6 +20,19 @@ from excel_io import (
     exportar_resultados,
     leer_casos_desde_excel,
 )
+from lote_pendiente import (
+    cargar_lote,
+    construir_lote,
+    descartar_lote,
+    describir_lote,
+    guardar_lote,
+    hay_trabajo_pendiente,
+    resumen_lote,
+)
+from notificaciones import (
+    mostrar_notificacion,
+    texto_resumen_notificacion,
+)
 from preferencias import (
     actualizar_preferencias,
     cargar_preferencias,
@@ -382,6 +395,7 @@ def seleccionar_caso_padre(
     boton_continuar: ttk.Button | None = None
     boton_cancelar: ttk.Button | None = None
     boton_agregar: ttk.Button | None = None
+    boton_pausar: ttk.Button | None = None
     etiqueta_estado: ttk.Label | None = None
     etiqueta_contador: ttk.Label | None = None
     etiqueta_progreso: tk.Label | None = None
@@ -391,6 +405,7 @@ def seleccionar_caso_padre(
     estadisticas_widgets: dict[str, tk.Label] = {}
     proceso_iniciado = False
     proceso_activo = [False]
+    lote_activo = [False]
     cierre_pendiente = [False]
     inicio_operacion: list[float | None] = [None]
     accion_actual = ["Esperando inicio"]
@@ -1151,6 +1166,108 @@ def seleccionar_caso_padre(
             duplicados_confirmados[0] = firma
         return continuar
 
+    def _persistir_lote() -> None:
+        """Guarda el estado del lote para poder reanudarlo si se cierra o falla."""
+        if not lote_activo[0] or not filas:
+            return
+        caso = str(resultado.get("caso") or caso_var.get()).strip()
+        tipo_actual = tipo.get()
+        if not caso or tipo_actual not in {"Requerimiento", "Incidente"}:
+            return
+        lote = construir_lote(
+            tipo_actual,
+            caso,
+            [
+                (
+                    fila["ci"].get().strip(),
+                    fila["asunto"].get().strip(),
+                    fila["status"],
+                )
+                for fila in filas
+            ],
+        )
+        if not lote["filas"]:
+            return
+        if hay_trabajo_pendiente(lote):
+            guardar_lote(lote)
+        else:
+            descartar_lote()
+
+    def _cargar_lote_en_ui(lote: dict) -> None:
+        """Carga en el formulario las filas y estados de un lote guardado."""
+        tipo_guardado = lote.get("tipo")
+        if tipo_guardado in {"Requerimiento", "Incidente"}:
+            tipo.set(tipo_guardado)
+            _pintar_opciones(opciones, tipo.get())
+        caso_guardado = str(lote.get("caso_padre", "")).strip()
+        caso_var.set(caso_guardado)
+        resultado["tipo"] = tipo.get()
+        resultado["caso"] = caso_guardado
+
+        filtro_estado.set("Todos")
+        filtro_ci.set("")
+        carga_en_bloque[0] = True
+        for fila in list(filas):
+            eliminar_fila(fila)
+        for item in lote.get("filas") or []:
+            agregar_fila(desplazar_al_nuevo=False)
+            fila = filas[-1]
+            fila["ci"].set(str(item.get("ci", "")))
+            fila["asunto"].set(str(item.get("asunto", "")))
+            estado = str(item.get("estado", "pendiente"))
+            simbolo, color = registros_panel.actualizar_estado(
+                len(filas) - 1, estado
+            )
+            fila["status_widget"].configure(text=simbolo, fg=color)
+        carga_en_bloque[0] = False
+        detalles = registros_panel.detalles()
+        resultado["detalles"] = detalles
+        duplicados_confirmados[0] = _firma_detalles(detalles)
+        actualizar_contador()
+        actualizar_scroll()
+        actualizar_boton()
+        actualizar_panel_progreso()
+        conteo = resumen_lote(lote)
+        por_procesar = conteo["pendientes"] + conteo["fallidos"]
+        actualizar_estado(
+            f"Lote restaurado: {conteo['completados']} completados y "
+            f"{por_procesar} por procesar.",
+            "success",
+        )
+
+    def _ofrecer_reanudar_lote() -> None:
+        """Al abrir la ventana ofrece retomar un lote que quedó sin terminar."""
+        if proceso_iniciado:
+            return
+        try:
+            if not ventana.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        try:
+            lote = cargar_lote()
+        except Exception:
+            lote = None
+        if not lote or not hay_trabajo_pendiente(lote):
+            if lote is not None:
+                descartar_lote()
+            return
+        respuesta = messagebox.askyesnocancel(
+            "Lote sin terminar",
+            "Se encontró un lote que no terminó de procesarse.\n\n"
+            f"{describir_lote(lote)}\n\n"
+            "Sí: cargar y continuar con los registros pendientes.\n"
+            "No: cargar solo para revisar.\n"
+            "Cancelar: descartar el lote guardado.",
+            parent=ventana,
+        )
+        if respuesta is None:
+            descartar_lote()
+            return
+        _cargar_lote_en_ui(lote)
+        if respuesta:
+            reintentar_fallidos()
+
     def iniciar_lote(
         detalles: list[tuple[str, str]],
         indices_origen: list[int] | None = None,
@@ -1165,6 +1282,7 @@ def seleccionar_caso_padre(
             tarea_reloj[0] = None
         proceso_iniciado = True
         proceso_activo[0] = True
+        lote_activo[0] = True
         cierre_pendiente[0] = False
         inicio_operacion[0] = time.monotonic()
         accion_actual[0] = "Preparando la sesión de Aranda"
@@ -1185,6 +1303,7 @@ def seleccionar_caso_padre(
             "El navegador se está preparando. Puedes cancelar la sesión desde aquí.",
             "success",
         )
+        _persistir_lote()
         actualizar_panel_progreso()
         _iniciar_animacion_paso_03()
         _actualizar_reloj()
@@ -1198,6 +1317,7 @@ def seleccionar_caso_padre(
                 notificar_estado,
                 notificar_progreso,
                 indices_origen,
+                controlador.pausa_event,
             )
 
     def confirmar() -> None:
@@ -1229,7 +1349,22 @@ def seleccionar_caso_padre(
         if on_continuar is None:
             ventana.destroy()
             return
-        iniciar_lote(detalles)
+        pendientes = [
+            indice
+            for indice, fila in enumerate(filas)
+            if fila["status"] != "completado"
+        ]
+        if not pendientes:
+            messagebox.showinfo(
+                "Lote completado",
+                "Todos los registros de este lote ya están completados.",
+                parent=ventana,
+            )
+            return
+        if len(pendientes) == len(filas):
+            iniciar_lote(detalles)
+        else:
+            iniciar_lote([detalles[i] for i in pendientes], pendientes)
 
     def reintentar_fallidos() -> None:
         indices = [
@@ -1253,6 +1388,24 @@ def seleccionar_caso_padre(
             for indice in indices
         ]
         iniciar_lote(detalles, indices)
+
+    def alternar_pausa() -> None:
+        if not proceso_activo[0]:
+            return
+        if controlador.esta_pausado():
+            controlador.reanudar()
+            if boton_pausar is not None:
+                boton_pausar.configure(text="Pausar")
+            actualizar_estado("Reanudando el lote…", "success")
+        else:
+            controlador.solicitar_pausa()
+            if boton_pausar is not None:
+                boton_pausar.configure(text="Reanudar")
+            actualizar_estado(
+                "Pausa solicitada: el lote se detendrá al terminar el "
+                "registro actual.",
+                "success",
+            )
 
     def cancelar() -> None:
         if proceso_activo[0]:
@@ -1447,7 +1600,11 @@ def seleccionar_caso_padre(
     def _procesar_evento_ui(evento: tuple) -> bool:
         """Procesa un evento; devuelve False si la ventana debe cerrarse."""
         if evento[0] == "fin":
+            _persistir_lote()
+            lote_activo[0] = False
             proceso_activo[0] = False
+            if barra_acciones is not None:
+                barra_acciones.finalizar()
             if tarea_reloj[0] is not None:
                 try:
                     ventana.after_cancel(tarea_reloj[0])
@@ -1464,11 +1621,22 @@ def seleccionar_caso_padre(
                 ventana.destroy()
                 return False
             _avisar_fin_escritorio(ventana)
-            mostrar_resumen_final(
-                evento[1], evento[2] if len(evento) > 2 else None
-            )
+            resumen_fin = evento[2] if len(evento) > 2 else None
+            if not os.getenv("AUTOCASE_SIN_NOTIFICACIONES"):
+                try:
+                    titulo, mensaje = texto_resumen_notificacion(
+                        bool(evento[1]), resumen_fin
+                    )
+                    mostrar_notificacion(ventana, titulo, mensaje)
+                except Exception:
+                    pass
+            mostrar_resumen_final(evento[1], resumen_fin)
         elif evento[0] == "estado":
             actualizar_estado_fila(evento[1], evento[2], evento[3])
+            # Guardar solo al cerrar un estado: "procesando" equivale a
+            # pendiente si la aplicación se interrumpe en ese instante.
+            if evento[3] != "procesando":
+                _persistir_lote()
         elif evento[0] == "progreso":
             accion_actual[0] = evento[1]
             actualizar_panel_progreso()
@@ -2035,6 +2203,14 @@ def seleccionar_caso_padre(
         command=iniciar_descarga_actualizacion,
     )
     # Este botón solo aparece cuando hay una versión nueva disponible.
+    boton_pausar = ttk.Button(
+        acciones,
+        text="Pausar",
+        style="Secondary.TButton",
+        command=alternar_pausa,
+        state="disabled",
+    )
+    boton_pausar.pack(side="left", padx=(0, 10))
     boton_cancelar = ttk.Button(
         acciones,
         text="Cancelar",
@@ -2048,6 +2224,7 @@ def seleccionar_caso_padre(
         boton_continuar,
         boton_cancelar,
         boton_agregar,
+        boton_pausar,
     )
 
     agregar_fila(desplazar_al_nuevo=False)
@@ -2058,6 +2235,9 @@ def seleccionar_caso_padre(
     ventana.bind("<F1>", lambda _event: _mostrar_acerca_de(ventana))
     ventana.protocol("WM_DELETE_WINDOW", cancelar)
     ventana.after_idle(actualizar_scroll)
+
+    # Si quedó un lote sin terminar, se ofrece retomarlo al abrir la ventana.
+    ventana.after(350, _ofrecer_reanudar_lote)
 
     # Búsqueda automática de actualizaciones en segundo plano (solo Windows).
     if os.name == "nt" and not os.getenv("AUTOCASE_SIN_ACTUALIZACIONES"):

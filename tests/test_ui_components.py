@@ -65,6 +65,51 @@ class ControladorAutomatizacionTests(unittest.TestCase):
         controlador.reiniciar()
         self.assertFalse(controlador.cancel_event.is_set())
 
+    def test_pausa_y_reanudacion(self):
+        controlador = ControladorAutomatizacion()
+        self.assertFalse(controlador.esta_pausado())
+        controlador.solicitar_pausa()
+        self.assertTrue(controlador.esta_pausado())
+        controlador.reanudar()
+        self.assertFalse(controlador.esta_pausado())
+        controlador.solicitar_pausa()
+        controlador.solicitar_cancelacion()
+        controlador.reiniciar()
+        self.assertFalse(controlador.esta_pausado())
+        self.assertFalse(controlador.cancel_event.is_set())
+
+
+class BarraAccionesTests(unittest.TestCase):
+    class WidgetFalso:
+        def __init__(self):
+            self.estado = []
+            self.texto = ""
+
+        def state(self, valores):
+            self.estado.extend(valores)
+
+        def configure(self, **kwargs):
+            if "state" in kwargs:
+                self.estado.append(kwargs["state"])
+            if "text" in kwargs:
+                self.texto = kwargs["text"]
+
+    def test_iniciar_y_finalizar_habilitan_pausa(self):
+        from ui_components import BarraAcciones
+
+        continuar = self.WidgetFalso()
+        cancelar = self.WidgetFalso()
+        agregar = self.WidgetFalso()
+        pausar = self.WidgetFalso()
+        barra = BarraAcciones(continuar, cancelar, agregar, pausar)
+        barra.iniciar()
+        self.assertIn("disabled", continuar.estado)
+        self.assertEqual(pausar.texto, "Pausar")
+        self.assertIn("normal", pausar.estado)
+        barra.finalizar()
+        self.assertEqual(pausar.texto, "Pausar")
+        self.assertEqual(pausar.estado[-1], "disabled")
+
 
 class InterfazProgresoTests(unittest.TestCase):
     def test_actualiza_estado_con_la_variable_correcta(self):
@@ -77,6 +122,14 @@ class InterfazProgresoTests(unittest.TestCase):
         self.assertIn("def _procesar_evento_ui", fuente)
         self.assertIn("No se pudo procesar un evento de la interfaz", fuente)
         self.assertIn("ventana.after(200, _procesar_cola_ui)", fuente)
+
+    def test_incluye_pausa_reanudacion_y_notificacion(self):
+        fuente = Path("ui.py").read_text(encoding="utf-8")
+        self.assertIn("def alternar_pausa", fuente)
+        self.assertIn("def _ofrecer_reanudar_lote", fuente)
+        self.assertIn("AUTOCASE_SIN_NOTIFICACIONES", fuente)
+        self.assertIn("mostrar_notificacion", fuente)
+        self.assertIn("controlador.pausa_event", fuente)
 
 
 if __name__ == "__main__":

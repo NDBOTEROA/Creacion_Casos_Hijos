@@ -4,12 +4,12 @@ Aplicación de escritorio para crear casos hijos de forma secuencial en Aranda.
 La interfaz (Tkinter) recibe el caso padre y la lista de registros; el navegador
 hace el resto y se cierra automáticamente al finalizar cada lote.
 
-**Versión 1.3.2** — descarga desde
+**Versión 1.4.0** — descarga desde
 [Releases](https://github.com/NDBOTEROA/Creacion_Casos_Hijos/releases/latest):
 
-- **Windows:** `AutoCase-Setup-1.3.2.exe` (instalador) o `AutoCase.exe`
+- **Windows:** `AutoCase-Setup-1.4.0.exe` (instalador) o `AutoCase.exe`
   (portable).
-- **Linux (Debian/Ubuntu):** `AutoCase_1.3.2_amd64.deb` (instalador) o
+- **Linux (Debian/Ubuntu):** `AutoCase_1.4.0_amd64.deb` (instalador) o
   `AutoCase-linux-x86_64` (portable).
 
 Creado por **Nilson Daniel Botero Alzate**.
@@ -28,10 +28,12 @@ Creado por **Nilson Daniel Botero Alzate**.
 
 ## 2. Instalación y uso del ejecutable (recomendado)
 
-1. Descarga `AutoCase-Setup-1.3.2.exe` del release más reciente y ejecútalo.
+1. Descarga `AutoCase-Setup-1.4.0.exe` del release más reciente y ejecútalo.
    Se instala por usuario en `%LOCALAPPDATA%\Programs\AutoCase`, sin pedir
    permisos de administrador, y crea el acceso directo **AutoCase** en el menú
-   Inicio. En **Configuración → Aplicaciones → Aplicaciones instaladas** (o
+   Inicio. El **acceso directo en el escritorio** viene preseleccionado en la
+   página de componentes; puedes desmarcarlo si no lo quieres. En
+   **Configuración → Aplicaciones → Aplicaciones instaladas** (o
    **Panel de control → Programas y características**) aparece únicamente como
    **AutoCase**.
 2. La primera vez Windows SmartScreen puede advertir que el instalador no está
@@ -54,10 +56,10 @@ Excel; termina con `RESULTADO: OK`.
 
 ## 3. Instalación en Linux (Debian/Ubuntu)
 
-1. Descarga `AutoCase_1.3.2_amd64.deb` del release más reciente e instálalo:
+1. Descarga `AutoCase_1.4.0_amd64.deb` del release más reciente e instálalo:
 
 ```bash
-sudo apt install ./AutoCase_1.3.2_amd64.deb
+sudo apt install ./AutoCase_1.4.0_amd64.deb
 ```
 
    El paquete instala la aplicación en `/opt/autocase/AutoCase`, crea el
@@ -206,8 +208,16 @@ sin problema.
   fallidos, pendientes, tiempo transcurrido y última acción.
 - La lista se desplaza automáticamente para mantener visible el registro activo
   y el siguiente pendiente cuando el lote es más largo que la ventana.
+- El botón **Pausar** detiene el lote al terminar el registro actual y cambia a
+  **Reanudar** para continuar donde quedó.
 - El botón **Cancelar** solicita la detención; la operación web en curso termina,
   el navegador se cierra y la ventana se cierra automáticamente al finalizar.
+- Si un registro falla por un error temporal antes de guardar, AutoCase vuelve
+  al listado e intenta de nuevo con espera progresiva (2 s, 4 s, 8 s…). Si la
+  sesión de Aranda expiró, inicia sesión otra vez automáticamente. Si el fallo
+  ocurre al guardar, no se reintenta solo para evitar crear casos duplicados.
+- Los errores se muestran con un mensaje entendible y la traza técnica queda en
+  el log de la ejecución.
 - Si hay registros con el mismo CI y asunto (comparando sin distinguir
   mayúsculas ni espacios repetidos), puedes continuar igualmente o cancelar
   antes de iniciar Chrome.
@@ -224,8 +234,25 @@ sin problema.
   completadas (por ejemplo, si se perdió la sesión a mitad del lote).
 - El botón **Exportar resultados** guarda un archivo Excel con el número de
   fila, CI, asunto y estado final de cada registro.
-- En Windows se emite un aviso breve y parpadea el botón de la aplicación en la
-  barra de tareas al terminar el lote.
+- En Windows se emite un aviso breve, parpadea el botón de la aplicación en la
+  barra de tareas y se muestra una **notificación del sistema** con el resumen
+  del lote. Puedes desactivar solo la notificación con
+  `AUTOCASE_SIN_NOTIFICACIONES=1`.
+
+### Reanudar un lote sin terminar
+
+El avance del lote se guarda automáticamente después de cada fila. Si AutoCase
+se cierra de forma inesperada, el equipo se apaga o el lote termina con filas
+pendientes o fallidas, al volver a abrir la aplicación se ofrece retomar el
+lote:
+
+- **Sí:** carga el lote y continúa solo con los registros pendientes o fallidos.
+- **No:** carga el lote en la interfaz para revisarlo antes de continuar.
+- **Cancelar:** descarta el lote guardado.
+
+Los registros ya completados se conservan marcados y no se vuelven a enviar.
+El archivo con el último lote pendiente está en `lote_pendiente.json` dentro de
+la carpeta de datos y nunca contiene credenciales.
 
 ### Actualización automática (Windows)
 
@@ -250,7 +277,8 @@ omite silenciosamente. Para desactivar la búsqueda automática se puede definir
 |---|---|
 | `logs/ejecuciones/ejecucion_<fecha>.log` | Log detallado de la ejecución. |
 | `logs/ejecuciones/ejecucion_<fecha>.json` | Resumen con conteos, resultado final, duración, fechas, caso padre, tipo y error (sin credenciales ni valores de CI/asunto). |
-| `logs/captures/fila_<n>_<fecha>.png` | Captura de pantalla de cada fila que falló. |
+| `logs/captures/fila_<n>_intento_<i>_<fecha>.png` | Captura de pantalla de cada intento de fila que falló. |
+| `lote_pendiente.json` | Último lote sin terminar para poder reanudarlo al reabrir (solo caso padre, tipo, filas y estados; sin credenciales). |
 | `logs/consola.log` | En el ejecutable (sin consola), todo lo que iría a la terminal. |
 | `logs/error_inicio.log` | Fallo al arrancar el programa. |
 
@@ -269,7 +297,9 @@ Las esperas de la automatización se pueden ajustar con variables de entorno
 (en segundos) si Aranda responde más lento o para pruebas:
 `AUTOCASE_ESPERA_ALERTA` (10), `AUTOCASE_ESPERA_OPCION` (0.6),
 `AUTOCASE_ESPERA_PESTANA` (0.8), `AUTOCASE_ESPERA_GUARDADO` (10) y
-`AUTOCASE_ESPERA_SALIDA` (5).
+`AUTOCASE_ESPERA_SALIDA` (5). Los reintentos se ajustan con
+`AUTOCASE_REINTENTOS` (3 intentos máximos por fila) y
+`AUTOCASE_ESPERA_REINTENTO` (2 segundos base, se duplica en cada intento).
 
 ---
 
@@ -297,7 +327,7 @@ Para generar también el instalador (requiere NSIS 3 instalado):
 ```
 
 Esto reconstruye `dist\AutoCase.exe` y crea
-`dist\AutoCase-Setup-1.3.2.exe`. El script del instalador está en
+`dist\AutoCase-Setup-1.4.0.exe`. El script del instalador está en
 `installer\AutoCase.nsi` y registra la entrada **AutoCase** en Aplicaciones
 instaladas con el editor **Nilson Daniel Botero Alzate**.
 
@@ -316,7 +346,7 @@ bash build_linux.sh
 Genera:
 
 - `dist/AutoCase-linux-x86_64` — ejecutable portable.
-- `dist/AutoCase_1.3.2_amd64.deb` — instalador para Debian/Ubuntu.
+- `dist/AutoCase_1.4.0_amd64.deb` — instalador para Debian/Ubuntu.
 
 El flujo `.github/workflows/build-linux.yml` ejecuta estas pruebas y compila
 automáticamente ambos archivos en Ubuntu cuando se publica una etiqueta `v*`,
@@ -344,6 +374,6 @@ Luego etiqueta el commit y sube la etiqueta; el flujo de Linux adjunta el
 `.deb` y el portable Linux, y los archivos de Windows se adjuntan al release:
 
 ```powershell
-git tag -a v1.3.2 -m "v1.3.2"
-git push origin v1.3.2
+git tag -a v1.4.0 -m "v1.4.0"
+git push origin v1.4.0
 ```

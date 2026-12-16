@@ -19,6 +19,7 @@ from browser import (
     comprobar_cancelacion,
     configurar_tamano_pagina_1000,
     seleccionar_opcion_kendo,
+    sesion_expirada,
     xpath_celda_caso,
     xpath_fila_caso,
 )
@@ -218,6 +219,41 @@ class TamanoPaginaTests(unittest.TestCase):
                 driver, self.EsperaFalsa(driver)
             )
         )
+
+
+class SesionExpiradaTests(unittest.TestCase):
+    def test_detecta_url_de_login(self):
+        driver = Mock()
+        driver.current_url = "https://aranda/ASDK/Login.aspx"
+        self.assertTrue(sesion_expirada(driver))
+
+    def test_detecta_formulario_de_login_visible(self):
+        driver = Mock()
+        driver.current_url = "https://aranda/ASDK/Home.aspx"
+        campo = Mock()
+        campo.is_displayed.return_value = True
+        driver.find_elements.return_value = [campo]
+        self.assertTrue(sesion_expirada(driver))
+
+    def test_listado_normal_no_esta_expirado(self):
+        driver = Mock()
+        driver.current_url = "https://aranda/ASDK/CaseList.aspx"
+        campo = Mock()
+        campo.is_displayed.return_value = False
+        driver.find_elements.return_value = [campo]
+        self.assertFalse(sesion_expirada(driver))
+
+    def test_sin_respuesta_del_navegador_se_asume_expirada(self):
+        driver = Mock()
+        driver.current_url = "https://aranda/ASDK/CaseList.aspx"
+        driver.find_elements.side_effect = WebDriverException("sin sesión")
+        self.assertTrue(sesion_expirada(driver))
+
+        driver2 = Mock()
+        type(driver2).current_url = property(
+            lambda _self: (_ for _ in ()).throw(WebDriverException("caído"))
+        )
+        self.assertTrue(sesion_expirada(driver2))
 
 
 if __name__ == "__main__":

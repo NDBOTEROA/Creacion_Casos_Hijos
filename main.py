@@ -19,6 +19,7 @@ from selenium.webdriver.support import expected_conditions as EC
 from recursos import VERSION, configurar_salida_consola, ruta_datos, ruta_recurso
 from ui import seleccionar_caso_padre
 from credenciales import solicitar_y_validar_credenciales
+from errores import describir_error
 from registro_ejecucion import iniciar_registro_ejecucion
 from validaciones import validar_lote
 from ventanas import argumentos_ventana_chrome, ubicar_driver_en_zona
@@ -31,6 +32,7 @@ from browser import (
     animar_clic,
     AutomatizacionCancelada,
     comprobar_cancelacion,
+    sesion_expirada,
     volver_a_ventana_lista,
     xpath_celda_caso,
     xpath_fila_caso,
@@ -94,6 +96,191 @@ def _calcular_exito(resumen: dict[str, object]) -> bool:
     )
 
 
+def _entero_entorno(
+    variable: str,
+    defecto: int,
+    minimo: int,
+    maximo: int,
+) -> int:
+    """Lee un entero del entorno con límites, sin romper si viene mal escrito."""
+    try:
+        valor = int(os.getenv(variable, "").strip())
+    except (TypeError, ValueError):
+        return defecto
+    return max(minimo, min(maximo, valor))
+
+
+def espera_reintento(
+    intento: int,
+    base: float = 2.0,
+    maximo: float = 20.0,
+) -> float:
+    """Espera progresiva entre reintentos: 2 s, 4 s, 8 s… hasta un tope."""
+    if intento <= 0:
+        return 0.0
+    return min(maximo, max(0.0, base) * (2 ** (intento - 1)))
+
+
+def _espera_base_reintento() -> float:
+    try:
+        return max(
+            0.5,
+            min(30.0, float(os.getenv("AUTOCASE_ESPERA_REINTENTO", "2"))),
+        )
+    except ValueError:
+        return 2.0
+
+
+def _esperar_si_pausado(
+    pausa_event: threading.Event | None,
+    cancel_event: threading.Event | None,
+    informar: Callable[[str], None] | None = None,
+) -> None:
+    """Bloquea el hilo de trabajo mientras el lote esté en pausa."""
+    if pausa_event is None:
+        return
+    avisado = False
+    while pausa_event.is_set():
+        comprobar_cancelacion(cancel_event)
+        if not avisado:
+            avisado = True
+            if informar:
+                informar("Lote en pausa. Pulsa Reanudar para continuar.")
+        time.sleep(0.2)
+    if avisado and informar:
+        informar("Reanudando el lote")
+
+
+def _esperar_reintento(
+    segundos: float,
+    cancel_event: threading.Event | None,
+    pausa_event: threading.Event | None = None,
+    informar: Callable[[str], None] | None = None,
+) -> None:
+    """Espera entre reintentos sin ignorar la cancelación ni la pausa."""
+    restante = max(0.0, segundos)
+    while restante > 0:
+        comprobar_cancelacion(cancel_event)
+        _esperar_si_pausado(pausa_event, cancel_event, informar)
+        paso = min(0.2, restante)
+        time.sleep(paso)
+        restante -= paso
+
+
+def _iniciar_sesion(
+    driver: webdriver.Chrome,
+    wait: WebDriverWait,
+    credenciales: tuple[str, str],
+    cancel_event: threading.Event | None = None,
+) -> None:
+    """Inicia sesión en Aranda con las credenciales que solo viven en memoria."""
+    usuario, password = credenciales
+    comprobar_cancelacion(cancel_event)
+    driver.get(URL_LOGIN)
+    wait.until(EC.presence_of_element_located((By.ID, "txtUserName")))
+    driver.find_element(By.ID, "txtUserName").send_keys(usuario)
+    driver.find_element(By.ID, "txtPwd").send_keys(password)
+    animar_clic(
+        driver,
+        driver.find_element(By.ID, "BtnOk"),
+        "iniciar sesión",
+        cancel_event,
+    )
+    wait.until(
+        lambda browser: browser.current_url != URL_LOGIN
+        or not browser.find_elements(By.ID, "BtnOk")
+    )
+    print("¡Inicio de sesión exitoso!")
+
+
+def _asegurar_sesion(
+    driver: webdriver.Chrome,
+    wait: WebDriverWait,
+    tipo_caso: str,
+    caso_id_buscado: str,
+    credenciales: tuple[str, str],
+    cancel_event: threading.Event | None,
+    informar: Callable[[str], None] | None = None,
+) -> str:
+    """Renueva la sesión si expiró y deja el listado del caso padre listo."""
+    if not sesion_expirada(driver):
+        return driver.current_window_handle
+    if informar:
+        informar("La sesión de Aranda expiró. Iniciando sesión de nuevo…")
+    _iniciar_sesion(driver, wait, credenciales, cancel_event)
+    abrir_modulo(driver, tipo_caso, cancel_event)
+    wait.until(
+        EC.presence_of_element_located(
+            (By.XPATH, xpath_fila_caso(caso_id_buscado))
+        )
+    )
+    return driver.current_window_handle
+
+
+def _recuperar_tras_error(
+    driver: webdriver.Chrome,
+    wait: WebDriverWait,
+    tipo_caso: str,
+    caso_id_buscado: str,
+    credenciales: tuple[str, str],
+    ventana_lista: str | None,
+    cancel_event: threading.Event | None,
+    informar: Callable[[str], None] | None = None,
+) -> str | None:
+    """Vuelve al listado; si la sesión se perdió, inicia sesión otra vez."""
+    try:
+        comprobar_cancelacion(cancel_event)
+        volver_a_ventana_lista(driver, ventana_lista)
+        abrir_modulo(driver, tipo_caso, cancel_event)
+        wait.until(
+            EC.presence_of_element_located(
+                (By.XPATH, xpath_fila_caso(caso_id_buscado))
+            )
+        )
+        return driver.current_window_handle
+    except AutomatizacionCancelada:
+        raise
+    except (TimeoutException, WebDriverException, RuntimeError):
+        pass
+
+    try:
+        if informar:
+            informar("Se perdió la sesión de Aranda. Iniciando sesión de nuevo…")
+        _iniciar_sesion(driver, wait, credenciales, cancel_event)
+        abrir_modulo(driver, tipo_caso, cancel_event)
+        wait.until(
+            EC.presence_of_element_located(
+                (By.XPATH, xpath_fila_caso(caso_id_buscado))
+            )
+        )
+        return driver.current_window_handle
+    except AutomatizacionCancelada:
+        raise
+    except (TimeoutException, WebDriverException, RuntimeError):
+        return None
+
+
+def _guardar_captura(
+    driver: webdriver.Chrome,
+    logger,
+    indice: int,
+    intento: int,
+) -> None:
+    """Guarda una captura del fallo sin interrumpir el lote si no se puede."""
+    captura = CAPTURE_DIR / (
+        f"fila_{indice + 1}_intento_{intento}_"
+        f"{datetime.now():%Y%m%d_%H%M%S_%f}.png"
+    )
+    try:
+        CAPTURE_DIR.mkdir(parents=True, exist_ok=True)
+        driver.save_screenshot(str(captura))
+        logger.info("Captura de fallo guardada en %s.", captura)
+    except (WebDriverException, OSError):
+        logger.exception(
+            "No se pudo guardar captura de la fila %s.", indice + 1
+        )
+
+
 def automatizar_caso_hijo(
     tipo_caso: str,
     caso_id_buscado: str,
@@ -104,13 +291,13 @@ def automatizar_caso_hijo(
     on_estado: Callable[[int, bool, str], None] | None = None,
     on_progreso: Callable[[str], None] | None = None,
     indices_origen: list[int] | None = None,
+    pausa_event: threading.Event | None = None,
 ) -> None:
     print(
         f"Selección confirmada: tipo={tipo_caso}, caso padre={caso_id_buscado}, "
         f"filas={len(detalles)}"
     )
     # Credenciales ya verificadas contra el dominio; solo viven en memoria.
-    usuario, password = credenciales
     registro = iniciar_registro_ejecucion()
     logger = registro.logger
     inicio_lote = time.monotonic()
@@ -127,6 +314,9 @@ def automatizar_caso_hijo(
         "pendientes": len(detalles),
     }
     ventana_lista: str | None = None
+    max_intentos = _entero_entorno("AUTOCASE_REINTENTOS", 3, 1, 5)
+    base_reintento = _espera_base_reintento()
+    etapa_actual = "preparar"
 
     def actualizar_resumen() -> None:
         resumen["completados"] = estados.count("completado")
@@ -153,100 +343,145 @@ def automatizar_caso_hijo(
 
         driver, perfil_temporal = crear_driver()
         comprobar_cancelacion(cancel_event)
-        driver.get(URL_LOGIN)
         wait = WebDriverWait(driver, 20)
         print("Iniciando sesión en Aranda...")
-        wait.until(EC.presence_of_element_located((By.ID, "txtUserName")))
-        driver.find_element(By.ID, "txtUserName").send_keys(usuario)
-        driver.find_element(By.ID, "txtPwd").send_keys(password)
-        animar_clic(
-            driver,
-            driver.find_element(By.ID, "BtnOk"),
-            "iniciar sesión",
-        )
-
-        wait.until(
-            lambda browser: browser.current_url != URL_LOGIN
-            or not browser.find_elements(By.ID, "BtnOk")
-        )
-        print("¡Inicio de sesión exitoso!")
-
+        etapa_actual = "abrir"
+        _iniciar_sesion(driver, wait, credenciales, cancel_event)
         print(f"Navegando a {tipo_caso.lower()}...")
         abrir_modulo(driver, tipo_caso, cancel_event)
         ventana_lista = driver.current_window_handle
 
         for indice, (ci, asunto) in enumerate(detalles):
             try:
+                _esperar_si_pausado(pausa_event, cancel_event, informar_progreso)
                 comprobar_cancelacion(cancel_event)
                 notificar_estado(indice, "procesando")
                 informar_progreso(
                     f"Guardando caso hijo {indice + 1} de {len(detalles)}"
                 )
                 print(f"Procesando caso hijo {indice + 1}/{len(detalles)}: CI={ci}")
-                ventana_lista = abrir_formulario_caso_hijo(
-                    driver,
-                    wait,
-                    tipo_caso,
-                    caso_id_buscado,
-                    cancel_event,
-                )
-                # Si Aranda abrió una ventana nueva para el formulario, también
-                # se ubica en la mitad izquierda (salvo que esté minimizada).
-                ubicar_driver_en_zona(driver, "izquierda")
-                completar_formulario_caso_hijo(driver, wait, ci, asunto, cancel_event)
-                guardar_y_salir_caso_hijo(driver, wait, ventana_lista, cancel_event)
-                comprobar_cancelacion(cancel_event)
-                notificar_estado(indice, "completado")
+                intento = 1
+                while True:
+                    etapa_actual = "abrir"
+                    try:
+                        ventana_lista = _asegurar_sesion(
+                            driver,
+                            wait,
+                            tipo_caso,
+                            caso_id_buscado,
+                            credenciales,
+                            cancel_event,
+                            informar_progreso,
+                        )
+                        ventana_lista = abrir_formulario_caso_hijo(
+                            driver,
+                            wait,
+                            tipo_caso,
+                            caso_id_buscado,
+                            cancel_event,
+                        )
+                        # Si Aranda abrió una ventana nueva para el formulario,
+                        # también se ubica en la mitad izquierda (salvo que
+                        # esté minimizada).
+                        ubicar_driver_en_zona(driver, "izquierda")
+                        etapa_actual = "completar"
+                        completar_formulario_caso_hijo(
+                            driver, wait, ci, asunto, cancel_event
+                        )
+                        etapa_actual = "guardar"
+                        guardar_y_salir_caso_hijo(
+                            driver, wait, ventana_lista, cancel_event
+                        )
+                        notificar_estado(indice, "completado")
+                        break
+                    except AutomatizacionCancelada:
+                        raise
+                    except (
+                        TimeoutException,
+                        WebDriverException,
+                        RuntimeError,
+                    ) as error:
+                        print(
+                            f"Falló el caso hijo {indice + 1} "
+                            f"(intento {intento})."
+                        )
+                        traceback.print_exc()
+                        logger.exception(
+                            "Falló la fila %s en la etapa %s (intento %s).",
+                            indice + 1,
+                            etapa_actual,
+                            intento,
+                        )
+                        _guardar_captura(driver, logger, indice, intento)
+                        mensaje = describir_error(error, etapa_actual)
+
+                        # Si el error ocurre al guardar, el caso pudo quedar
+                        # creado: no se reintenta solo para evitar duplicados.
+                        sin_reintento = (
+                            etapa_actual == "guardar"
+                            or intento >= max_intentos
+                        )
+                        if sin_reintento:
+                            notificar_estado(indice, "fallido")
+                            informar_progreso(
+                                f"Fila {indice + 1}: {mensaje}"
+                            )
+                            ventana_lista = _recuperar_tras_error(
+                                driver,
+                                wait,
+                                tipo_caso,
+                                caso_id_buscado,
+                                credenciales,
+                                ventana_lista,
+                                cancel_event,
+                                informar_progreso,
+                            )
+                            if ventana_lista is None:
+                                raise WebDriverException(
+                                    "No se pudo recuperar la sesión de Aranda "
+                                    "ni confirmar el caso padre en el listado."
+                                ) from error
+                            break
+
+                        espera = espera_reintento(intento, base_reintento)
+                        informar_progreso(
+                            f"Reintentando la fila {indice + 1} en "
+                            f"{espera:.0f} s: {mensaje}"
+                        )
+                        logger.info(
+                            "Reintentando la fila %s en %.1f s tras fallar en "
+                            "la etapa %s.",
+                            indice + 1,
+                            espera,
+                            etapa_actual,
+                        )
+                        _esperar_reintento(
+                            espera,
+                            cancel_event,
+                            pausa_event,
+                            informar_progreso,
+                        )
+                        ventana_lista = _recuperar_tras_error(
+                            driver,
+                            wait,
+                            tipo_caso,
+                            caso_id_buscado,
+                            credenciales,
+                            ventana_lista,
+                            cancel_event,
+                            informar_progreso,
+                        )
+                        if ventana_lista is None:
+                            raise WebDriverException(
+                                "No se pudo recuperar la sesión de Aranda ni "
+                                "confirmar el caso padre en el listado."
+                            ) from error
+                        intento += 1
             except AutomatizacionCancelada:
                 logger.info("Automatización cancelada durante la fila %s.", indice + 1)
                 resumen["cancelada_por_usuario"] = True
                 notificar_estado(indice, "cancelado")
                 break
-            except (TimeoutException, WebDriverException, RuntimeError):
-                print(f"Falló el caso hijo {indice + 1}.")
-                traceback.print_exc()
-                logger.exception("Falló la fila %s.", indice + 1)
-                captura = CAPTURE_DIR / (
-                    f"fila_{indice + 1}_{datetime.now():%Y%m%d_%H%M%S}.png"
-                )
-                try:
-                    CAPTURE_DIR.mkdir(parents=True, exist_ok=True)
-                    driver.save_screenshot(str(captura))
-                    logger.info("Captura de fallo guardada en %s.", captura)
-                except (WebDriverException, OSError):
-                    logger.exception("No se pudo guardar captura de la fila %s.", indice + 1)
-                notificar_estado(indice, "fallido")
-                informar_progreso("Intentando recuperar la sesión de Aranda")
-                try:
-                    comprobar_cancelacion(cancel_event)
-                    volver_a_ventana_lista(driver, ventana_lista)
-                    abrir_modulo(driver, tipo_caso, cancel_event)
-                    wait.until(
-                        EC.presence_of_element_located(
-                            (By.XPATH, xpath_fila_caso(caso_id_buscado))
-                        )
-                    )
-                    if not driver.window_handles:
-                        raise WebDriverException(
-                            "No quedan ventanas activas de Aranda para continuar."
-                        )
-                    ventana_lista = driver.current_window_handle
-                    logger.info("Sesión recuperada; se continuará con la siguiente fila.")
-                except AutomatizacionCancelada:
-                    break
-                except (TimeoutException, WebDriverException, RuntimeError):
-                    resumen["error"] = (
-                        "No se pudo recuperar la sesión de Aranda ni confirmar "
-                        "el caso padre en el listado."
-                    )
-                    logger.exception(
-                        "No se pudo recuperar la sesión o confirmar el caso padre."
-                    )
-                    print(
-                        "No se pudo recuperar la sesión o confirmar el caso padre; "
-                        "se detiene el lote."
-                    )
-                    break
 
         actualizar_resumen()
         if _calcular_exito(resumen):
@@ -255,11 +490,11 @@ def automatizar_caso_hijo(
     except AutomatizacionCancelada:
         logger.info("Automatización cancelada por el usuario.")
         resumen["cancelada_por_usuario"] = True
-    except TimeoutException:
+    except TimeoutException as error:
         print("Ocurrió un error de tiempo de espera al localizar algún elemento.")
         traceback.print_exc()
         logger.exception("Se agotó el tiempo de espera durante la automatización.")
-        resumen["error"] = "Se agotó el tiempo de espera durante la automatización."
+        resumen["error"] = describir_error(error, etapa_actual)
     except WebDriverException as error:
         print("Selenium no pudo continuar la navegación.")
         if driver is not None:
@@ -270,11 +505,11 @@ def automatizar_caso_hijo(
                 pass
         traceback.print_exc()
         logger.exception("Selenium no pudo continuar la navegación.")
-        resumen["error"] = str(error)
+        resumen["error"] = describir_error(error, etapa_actual)
     except Exception as error:
         traceback.print_exc()
         logger.exception("Error inesperado durante la automatización.")
-        resumen["error"] = str(error)
+        resumen["error"] = describir_error(error, etapa_actual)
     finally:
         try:
             for indice, estado in enumerate(estados):
@@ -329,6 +564,7 @@ def iniciar_automatizacion(
     on_estado: Callable[[int, bool, str], None] | None = None,
     on_progreso: Callable[[str], None] | None = None,
     indices_origen: list[int] | None = None,
+    pausa_event: threading.Event | None = None,
 ) -> None:
     hilo = threading.Thread(
         target=automatizar_caso_hijo,
@@ -342,6 +578,7 @@ def iniciar_automatizacion(
             on_estado,
             on_progreso,
             indices_origen,
+            pausa_event,
         ),
         name="automatizacion-caso-hijo",
         daemon=False,
@@ -374,6 +611,7 @@ def main():
         on_estado,
         on_progreso,
         indices_origen=None,
+        pausa_event=None,
     ):
         iniciar_automatizacion(
             tipo,
@@ -385,6 +623,7 @@ def main():
             on_estado,
             on_progreso,
             indices_origen,
+            pausa_event,
         )
 
     try:

@@ -115,15 +115,28 @@ class RegistrosPanel:
 class BarraAcciones:
     """Coordina el estado visual de las acciones principales."""
 
-    def __init__(self, continuar: Any, cancelar: Any, agregar: Any):
+    def __init__(
+        self,
+        continuar: Any,
+        cancelar: Any,
+        agregar: Any,
+        pausar: Any = None,
+    ):
         self.continuar = continuar
         self.cancelar = cancelar
         self.agregar = agregar
+        self.pausar = pausar
 
     def iniciar(self) -> None:
         self.continuar.state(["disabled"])
         self.cancelar.configure(state="normal")
         self.agregar.configure(state="disabled")
+        if self.pausar is not None:
+            self.pausar.configure(text="Pausar", state="normal")
+
+    def finalizar(self) -> None:
+        if self.pausar is not None:
+            self.pausar.configure(text="Pausar", state="disabled")
 
 
 class ControladorAutomatizacion:
@@ -131,13 +144,24 @@ class ControladorAutomatizacion:
 
     def __init__(self) -> None:
         self.cancel_event = threading.Event()
+        self.pausa_event = threading.Event()
         self.eventos: queue.Queue[tuple[Any, ...]] = queue.Queue()
 
     def solicitar_cancelacion(self) -> None:
         self.cancel_event.set()
 
+    def solicitar_pausa(self) -> None:
+        self.pausa_event.set()
+
+    def reanudar(self) -> None:
+        self.pausa_event.clear()
+
+    def esta_pausado(self) -> bool:
+        return self.pausa_event.is_set()
+
     def reiniciar(self) -> None:
         self.cancel_event.clear()
+        self.pausa_event.clear()
 
     def notificar_fin(self, exito: bool, resumen: dict | None = None) -> None:
         self.eventos.put(("fin", exito, resumen))

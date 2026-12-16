@@ -608,6 +608,25 @@ def abrir_modulo(
     raise TimeoutException(f"No se encontró el módulo de {tipo_caso.lower()}.")
 
 
+def sesion_expirada(driver: webdriver.Chrome) -> bool:
+    """Indica si Aranda volvió al inicio de sesión o la sesión ya no responde.
+
+    Se usa antes de cada fila para renovar la sesión de forma preventiva. Si el
+    navegador no permite consultar la página, se asume que hay que reautenticar.
+    """
+    try:
+        url = str(driver.current_url or "").lower()
+    except WebDriverException:
+        return True
+    if "login.aspx" in url:
+        return True
+    try:
+        campos = driver.find_elements(By.ID, "txtUserName")
+        return any(campo.is_displayed() for campo in campos)
+    except WebDriverException:
+        return True
+
+
 def seleccionar_crear_caso_hijo(
     driver: webdriver.Chrome,
     wait: WebDriverWait,

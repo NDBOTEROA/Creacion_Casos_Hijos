@@ -1,4 +1,4 @@
-﻿; Instalador de AutoCase para Windows (NSIS 3).
+; Instalador de AutoCase para Windows (NSIS 3).
 ; Instala por usuario en %LOCALAPPDATA%\Programs\AutoCase y registra la
 ; aplicación en "Aplicaciones instaladas" / "Programas y características"
 ; con el nombre exacto AutoCase.
@@ -10,7 +10,7 @@ Unicode true
 
 !define APP_NAME "AutoCase"
 !ifndef APP_VERSION
-!define APP_VERSION "1.3.2"
+!define APP_VERSION "1.4.0"
 !endif
 !define APP_PUBLISHER "Nilson Daniel Botero Alzate"
 !define APP_EXE "AutoCase.exe"
@@ -77,7 +77,9 @@ Section "${APP_NAME}" SEC_APP
     WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
 SectionEnd
 
-Section /o "Acceso directo en el escritorio" SEC_DESKTOP
+; El acceso directo en el escritorio viene preseleccionado; la persona puede
+; desmarcarlo en la página de componentes si no lo quiere.
+Section "Acceso directo en el escritorio" SEC_DESKTOP
     CreateShortCut "$DESKTOP\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
 SectionEnd
 
