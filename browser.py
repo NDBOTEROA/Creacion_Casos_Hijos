@@ -344,6 +344,65 @@ def _opcion_corresponde_ci(elemento, ci: str) -> bool:
     )
 
 
+def _contenedor_visible_kendo(driver: webdriver.Chrome, control):
+    """Devuelve el contenedor visible de un DropDownList de Kendo.
+
+    Kendo oculta el `<select>` original (`display: none`) y muestra un `span`
+    con el valor y la flecha. Animar o hacer clic sobre el select oculto hace
+    fallar la automatización; hay que usar el contenedor visible.
+    """
+    try:
+        return driver.execute_script(
+            """
+            const control = arguments[0];
+            if (!control) {
+                return null;
+            }
+            const esVisible = (elemento) => {
+                if (!elemento || !elemento.getBoundingClientRect) {
+                    return false;
+                }
+                const rect = elemento.getBoundingClientRect();
+                const estilo = window.getComputedStyle(elemento);
+                return estilo.display !== 'none' &&
+                    estilo.visibility !== 'hidden' &&
+                    rect.width > 2 && rect.height > 2;
+            };
+            let actual = control;
+            for (let i = 0; i < 8 && actual; i += 1, actual = actual.parentElement) {
+                if (!esVisible(actual)) {
+                    continue;
+                }
+                if (actual.classList.contains('k-dropdown') ||
+                    actual.classList.contains('k-widget') ||
+                    actual.classList.contains('k-dropdown-wrap') ||
+                    actual.getAttribute('role') === 'listbox') {
+                    return actual;
+                }
+            }
+            return null;
+            """,
+            control,
+        )
+    except WebDriverException:
+        return None
+
+
+def _abrir_kendo(driver: webdriver.Chrome, control) -> None:
+    """Abre por JavaScript el DropDownList de Kendo asociado al control."""
+    driver.execute_script(
+        """
+        const elemento = arguments[0];
+        const dropdown = $(elemento).data('kendoDropDownList');
+        if (!dropdown) {
+            throw new Error(`No se encontró el KendoDropDownList de ${elemento.id}.`);
+        }
+        dropdown.open();
+        """,
+        control,
+    )
+
+
 def cancelar_confirmaciones(
     driver: webdriver.Chrome,
     timeout: float | None = None,
@@ -619,30 +678,32 @@ def seleccionar_opcion_kendo(
     """Abre un Kendo DropDownList y selecciona una opción por texto normalizado."""
     comprobar_cancelacion(cancel_event)
     control = wait.until(EC.presence_of_element_located((By.ID, control_id)))
+    # El select original de Kendo está oculto; el cursor y el clic deben ir al
+    # contenedor visible para no abortar antes de abrir la lista.
+    contenedor = _contenedor_visible_kendo(driver, control)
     if abrir_por_clic:
-        contenedor = wait.until(
-            lambda browser: control.find_element(
-                By.XPATH,
-                "./ancestor::span[@role='listbox'][1]",
+        if contenedor is None:
+            contenedor = wait.until(
+                lambda browser: control.find_element(
+                    By.XPATH,
+                    "./ancestor::span[@role='listbox'][1]",
+                )
             )
-        )
         animar_clic(driver, contenedor, f"lista {texto_opcion}", cancel_event)
         wait.until(
             lambda browser: contenedor.get_attribute("aria-expanded") == "true"
         )
     else:
-        animar_puntero(driver, control, f"abrir lista {texto_opcion}", cancel_event)
-        driver.execute_script(
-            """
-            const elemento = arguments[0];
-            const dropdown = $(elemento).data('kendoDropDownList');
-            if (!dropdown) {
-                throw new Error(`No se encontró el KendoDropDownList de ${elemento.id}.`);
-            }
-            dropdown.open();
-            """,
-            control,
-        )
+        if contenedor is not None:
+            try:
+                animar_puntero(
+                    driver, contenedor, f"abrir lista {texto_opcion}", cancel_event
+                )
+            except WebDriverException:
+                # La animación es solo visual: si el contenedor se movió, la
+                # lista se abre igualmente por JavaScript.
+                pass
+        _abrir_kendo(driver, control)
     _esperar(_segundos_espera("AUTOCASE_ESPERA_OPCION", 0.6), cancel_event)
 
     def encontrar_opcion(browser: webdriver.Chrome):
@@ -892,27 +953,13 @@ def completar_formulario_caso_hijo(
     cancel_event: threading.Event | None = None,
 ) -> None:
     comprobar_cancelacion(cancel_event)
-    tipo_registro = wait.until(
-        EC.presence_of_element_located((By.ID, "RegistryType"))
+    seleccionar_opcion_kendo(
+        driver,
+        wait,
+        "RegistryType",
+        "PRESENCIAL",
+        cancel_event=cancel_event,
     )
-    animar_puntero(driver, tipo_registro, "abrir tipo de registro", cancel_event)
-    driver.execute_script(
-        """
-        const elemento = arguments[0];
-        const dropdown = $(elemento).data('kendoDropDownList');
-        if (!dropdown) {
-            throw new Error('No se encontró el KendoDropDownList de RegistryType.');
-        }
-        dropdown.open();
-        """,
-        tipo_registro,
-    )
-    opcion_tipo = wait.until(
-        EC.visibility_of_element_located(
-            (By.XPATH, "//ul[contains(@id, 'RegistryType')]/li[normalize-space(.)='PRESENCIAL']")
-        )
-    )
-    animar_clic(driver, opcion_tipo, "tipo de registro PRESENCIAL", cancel_event)
     print("Tipo de registro seleccionado: PRESENCIAL")
 
     comprobar_cancelacion(cancel_event)

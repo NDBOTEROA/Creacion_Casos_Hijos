@@ -2,13 +2,15 @@ import os
 import threading
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from selenium.common.exceptions import TimeoutException, WebDriverException
 
 from browser import (
     AutomatizacionCancelada,
+    _abrir_kendo,
     _clic_con_mouse,
+    _contenedor_visible_kendo,
     _desplazamiento_clic,
     _esperar,
     _resolver_punto_clic,
@@ -16,6 +18,7 @@ from browser import (
     _xpath_literal,
     comprobar_cancelacion,
     configurar_tamano_pagina_1000,
+    seleccionar_opcion_kendo,
     xpath_celda_caso,
     xpath_fila_caso,
 )
@@ -119,6 +122,64 @@ class ClicPrecisoTests(unittest.TestCase):
 
         with self.assertRaises(WebDriverException):
             _resolver_punto_clic(DriverConError(), "elemento", espera=0)
+
+
+class KendoTests(unittest.TestCase):
+    def test_contenedor_visible_devuelve_el_elemento_del_driver(self):
+        driver = Mock()
+        driver.execute_script.return_value = "contenedor"
+        self.assertEqual(_contenedor_visible_kendo(driver, "select"), "contenedor")
+
+    def test_contenedor_visible_no_interrumpe_si_falla_el_driver(self):
+        driver = Mock()
+        driver.execute_script.side_effect = WebDriverException("sin DOM")
+        self.assertIsNone(_contenedor_visible_kendo(driver, "select"))
+
+    def test_abrir_kendo_usa_el_dropdown_de_jquery(self):
+        driver = Mock()
+        _abrir_kendo(driver, "select")
+        driver.execute_script.assert_called_once()
+        self.assertIn("kendoDropDownList", driver.execute_script.call_args.args[0])
+
+    def test_seleccionar_opcion_kendo_anima_sobre_el_contenedor_visible(self):
+        driver = Mock()
+        wait = Mock()
+        control = object()
+        contenedor = object()
+        opcion = object()
+        wait.until.side_effect = [control, [opcion]]
+
+        with patch(
+            "browser._contenedor_visible_kendo", return_value=contenedor
+        ) as buscar, patch("browser._abrir_kendo") as abrir, patch(
+            "browser.animar_puntero"
+        ) as animar, patch(
+            "browser.animar_clic"
+        ) as clic:
+            seleccionar_opcion_kendo(driver, wait, "RegistryType", "PRESENCIAL")
+
+        buscar.assert_called_once_with(driver, control)
+        abrir.assert_called_once_with(driver, control)
+        animar.assert_called_once()
+        self.assertIs(animar.call_args.args[1], contenedor)
+        clic.assert_called_once()
+        self.assertIs(clic.call_args.args[1], opcion)
+
+    def test_seleccionar_opcion_kendo_sigue_si_no_puede_animar(self):
+        driver = Mock()
+        wait = Mock()
+        control = object()
+        opcion = object()
+        wait.until.side_effect = [control, [opcion]]
+
+        with patch("browser._contenedor_visible_kendo", return_value=None), patch(
+            "browser._abrir_kendo"
+        ) as abrir, patch("browser.animar_clic") as clic:
+            seleccionar_opcion_kendo(driver, wait, "RegistryType", "PRESENCIAL")
+
+        abrir.assert_called_once_with(driver, control)
+        clic.assert_called_once()
+        self.assertIs(clic.call_args.args[1], opcion)
 
 
 class TamanoPaginaTests(unittest.TestCase):
